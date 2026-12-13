@@ -657,13 +657,19 @@ function hud:Layout()
     sidebar:SetPoint(bottom, UIParent, bottom)
     sidebar:SetWidth(width)
     local offset = config.margin
+    -- The footer is the run of headerless rows at the end.
+    local first, footerHeight = #order + 1, 0
+    while first > 1 and cards[order[first - 1]].def.headerless do
+        first = first - 1
+        footerHeight = footerHeight + (heights[order[first]] or 0) + (first < #order and config.gap or 0)
+    end
     for index, id in ipairs(order) do
         local card = cards[id]
         local height = heights[id] or 0
         local visible = not state.collapsed and (card.def.headerless or not state.widgets[id]) and height > 0
-        -- A trailing footer stays on the bottom of the screen, even when the sections above leave room.
-        if index == #order and card.def.headerless then
-            offset = math.max(offset + remaining, UIParent:GetHeight() - height)
+        -- The footer stays on the bottom of the screen, even when the sections above leave room.
+        if index == first then
+            offset = math.max(offset + remaining, UIParent:GetHeight() - footerHeight)
         end
         card.y, card.height = -offset, height
         positionCard(card, card.y, card.headerHeight + height)
@@ -752,7 +758,9 @@ local function setup()
     hud.defaultSide = config.side
     if state.side == "LEFT" or state.side == "RIGHT" then config.side = state.side end
     -- Widgets hold on to config.theme, so the scheme is copied into it before anything is drawn.
-    for name, color in pairs(config.schemes[state.colorScheme] or {}) do theme[name] = color end
+    for name, color in pairs(config.schemes[state.colorScheme] or config.schemes[config.defaultScheme]) do
+        theme[name] = color
+    end
     sidebar = CreateFrame("Frame", "MuffinHudSidebar", UIParent)
     paint(hud:Tint(sidebar, theme.column), theme.columnArt)
     rail = CreateFrame("Button", "MuffinHudRail", UIParent)

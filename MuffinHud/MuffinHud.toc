@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MuffinHud
 ## Notes: A widescreen sidebar for WoW Forever.
-## Version: 0.7
+## Version: 0.7.1
 ## IconTexture: Interface\Icons\INV_Drink_08
 ## SavedVariablesPerCharacter: MuffinHudState
 ## OptionalDeps: RXPGuides
@@ -17,4 +17,5 @@ Widgets\Guide.lua
 Widgets\ItemLock.lua
 Widgets\Bags.lua
 Widgets\Chat.lua
+Widgets\Experience.lua
 Widgets\MicroMenu.lua

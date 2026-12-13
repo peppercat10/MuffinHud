@@ -10,12 +10,13 @@ hud.config = {
     margin = 4, -- Dark border on the column's left and top.
     headerHeight = 24,
     fontSize = 12,
-    order = { "minimap", "objectives", "guide", "bags", "chat", "menu" },
+    order = { "minimap", "objectives", "guide", "bags", "chat", "xp", "menu" },
     widgets = {
         minimap = { localTime = true, minHeight = 140 },
         objectives = { height = 156, minHeight = 88 },
         guide = { height = 220, minHeight = 60 }, -- Only with RestedXP installed.
         chat = { height = 150, minHeight = 74, fill = true, history = 350 },
+        xp = { height = 14, minHeight = 14 },
         menu = { height = 34, minHeight = 26 },
     },
     theme = {
@@ -27,8 +28,12 @@ hud.config = {
         muted = { 0.61, 0.67, 0.74, 1 },
         accent = { 0.42, 0.78, 0.73, 1 },
     },
-    -- Other color schemes. Each replaces the theme colors it lists, and may add game art.
+    -- The scheme used until the player picks one.
+    defaultScheme = "default",
+    -- Color schemes. Each replaces the theme colors it lists, and may add game art. Modern is the
+    -- theme above as it stands.
     schemes = {
+        modern = {},
         oled = {
             column = { 0, 0, 0, 1 },
             panel = { 0, 0, 0, 1 },
@@ -37,7 +42,8 @@ hud.config = {
             text = { 0.86, 0.86, 0.86, 1 },
             muted = { 0.55, 0.55, 0.55, 1 },
         },
-        blizzard = {
+        -- Modelled on the game's own interface.
+        default = {
             column = { 0.06, 0.05, 0.04, 1 },
             panel = { 0.10, 0.08, 0.06, 1 },
             header = { 0.20, 0.13, 0.07, 1 },

@@ -17,6 +17,8 @@ The **Bags** section combines your backpack and equipped bags into a scrollable 
 
 **Map header:** it shows the zone you are in, colored green for friendly, orange for contested, red for hostile and light blue for a sanctuary.
 
+**Experience bar:** a bar above the footer icons shows your level, progress and rested experience, with the exact numbers on hover. It takes the place of the game's bar, including the reputation bar that shares its spot. It disappears at the level cap. Turn it off in settings and reload to get the game's bar back.
+
 **Item locks:** Alt+right-click an item in the bags to lock it, and again to unlock it. A padlock marks it. A locked item cannot be picked up, so it cannot be dropped, destroyed, traded, mailed, banked or auctioned, and it cannot be sold at a vendor. Using or equipping it still works away from vendors. A lock is on that one copy, not on others of the same item, and is kept per character.
 
 **Controller:** MuffinHud makes a macro named **MuffinHud** that runs `/FocusMuffinHud`. Put it on a button. With Blizzard's Gamepad UI on, it opens the sidebar if hidden and gives it controller focus. While focused, the D-pad moves between section headers (and the footer icons). The bottom face button goes into a section, where the D-pad stays inside and wraps around, and the right face button steps back to its header, then returns to the game with the sidebar still up. The left face button on a header collapses or expands it, and the left and right bumpers move it up and down to resize the sections around it: a press moves one step, and holding then glides. Inside a section the bottom face button clicks (on a bag slot it uses the item) and the left one right-clicks (on a bag slot it picks the item up). Bags on the game's radial menu opens the Bags section with the controller inside it, and closes it when chosen again from there.
@@ -27,7 +29,7 @@ Click a section header to collapse or expand it. Drag the Objectives, Bags or Ch
 
 ## Customize
 
-**Settings > AddOns > MuffinHud** holds every option. Under **General**, **Column side** moves the sidebar to the left or right immediately, or when combat ends, and mirrors the headers, tracked quests, bag grid and resize grip. The choice is saved for each character. **Color scheme** offers **Default**, **OLED**, which uses black wherever it can, and **Blizzard**, with gold accents, stone backgrounds and the game's frame borders; press **Reload UI** to apply a change. **Category font size** sizes all the text in the section headers, and **Category thickness** sets how tall the headers are.
+**Settings > AddOns > MuffinHud** holds every option. Under **General**, **Column side** moves the sidebar to the left or right immediately, or when combat ends, and mirrors the headers, tracked quests, bag grid and resize grip. The choice is saved for each character. **Color scheme** offers **Default**, modelled on the game's interface with gold accents, stone backgrounds and the game's frame borders, **Modern**, which is flat and dark, and **OLED**, which uses black wherever it can; press **Reload UI** to apply a change. **Category font size** sizes all the text in the section headers, and **Category thickness** sets how tall the headers are.
 
 Under **Bags**, you can turn the Bags section off, which brings back Blizzard's bags after a UI reload, and sets the slot size with a slider or by typing a number. Clear the number to return to seven slots per row. **Count font size** sets the font size of the stack numbers.
 
