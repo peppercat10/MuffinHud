@@ -88,15 +88,15 @@ local function makeResizeButton(parent)
     button:SetSize(gripSize, gripSize)
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.12)
-    button:RegisterForDrag("LeftButton")
+    -- The game's own drag starts late, so resizing begins as soon as the button goes down.
     button:SetScript("OnMouseDown", function(self, mouseButton)
-        if mouseButton == "LeftButton" then self.resizeCursorX = GetCursorPosition() end
-    end)
-    button:SetScript("OnDragStart", function(self)
+        if mouseButton ~= "LeftButton" then return end
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-        hud:StartSidebarWidthResize(self.resizeCursorX)
+        hud:StartSidebarWidthResize(GetCursorPosition())
     end)
-    button:SetScript("OnDragStop", function() hud:StopSidebarWidthResize(true) end)
+    button:SetScript("OnMouseUp", function(_, mouseButton)
+        if mouseButton == "LeftButton" then hud:StopSidebarWidthResize(true) end
+    end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Drag to resize the sidebar")
@@ -130,7 +130,8 @@ local function create(card)
     card.hidden:Hide()
     hud:WatchNativeParent(menu, card.hidden)
     if UpdateMicroButtons then
-        hooksecurefunc("UpdateMicroButtons", function() hud:RequestLayout() end)
+        -- The game calls this often, and it only changes which footer icons show and how they look.
+        hooksecurefunc("UpdateMicroButtons", function() hud:RequestWidgetLayout("menu") end)
     end
 end
 

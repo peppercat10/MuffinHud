@@ -5,6 +5,7 @@ local squareMask = "Interface\\ChatFrame\\ChatFrameBackground"
 local function createClock(card, options)
     local clock = hud:Label(card.header, "")
     card.clock = clock
+    clock:SetPoint("CENTER", card.header, "CENTER")
     clock:SetTextColor(unpack(theme.accent))
     local function updateClock()
         if options.localTime then
@@ -139,9 +140,7 @@ local function create(card, options)
 end
 
 local function layout(card, visible)
-    hud:PlaceHeaderItem(card.clock, card.header)
     if card.trackingSlot then card.trackingSlot:SetHeight(card.headerHeight - 2) end
-    if card.trackingSlot then hud:PlaceHeaderItem(card.trackingSlot, card.header, card.clock) end
     layoutTracking(card)
     -- Take the tracking frame's size as displayed, which follows the header thickness.
     local button, tracking = card.settingsButton, card.tracking
@@ -152,7 +151,8 @@ local function layout(card, visible)
     button:SetSize(width, height)
     -- The mug stays square inside the rim.
     button.icon:SetSize(height - 4, height - 4)
-    hud:PlaceHeaderItem(button, card.header, card.trackingSlot or card.clock)
+    hud:PlaceHeaderItem(button, card.header)
+    if card.trackingSlot then hud:PlaceHeaderItem(card.trackingSlot, card.header, button) end
     local map = card.map
     if not map then return end
     if map:GetParent() ~= card.body then map:SetParent(card.body) end

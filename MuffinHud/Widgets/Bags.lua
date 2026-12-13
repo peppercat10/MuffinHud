@@ -265,6 +265,15 @@ local function refresh(card)
     end
 end
 
+-- The color of the used count: green, yellow from 33% full, orange from 66%, red with no free slot.
+local function fillColor(used, total)
+    if total > 0 and used >= total then return "ff4040" end
+    local filled = total > 0 and used / total or 0
+    if filled >= 0.66 then return "ff8c1a" end
+    if filled >= 0.33 then return "ffd100" end
+    return "40d040"
+end
+
 -- The header count stays up while the section is collapsed, so it is kept current separately from the grid.
 local function updateCapacity(card)
     local counts, total, free = {}, 0, 0
@@ -274,7 +283,8 @@ local function updateCapacity(card)
         total = total + count
         if count > 0 then free = free + containers.GetContainerNumFreeSlots(bag) end
     end
-    card.capacity:SetFormattedText("%d/%d slots", total - free, total)
+    local used = total - free
+    card.capacity:SetFormattedText("|cff%s%d|r/%d", fillColor(used, total), used, total)
     return counts, total
 end
 

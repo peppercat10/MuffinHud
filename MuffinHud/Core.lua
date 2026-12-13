@@ -8,6 +8,7 @@ local pendingLayout
 local pending = {}
 local smallestText, largestText = 8, 18 -- The largest that sits comfortably in a header.
 local defaultText = 10
+local dragThreshold = 2 -- Screen pixels a held header moves before it stops counting as a click.
 local thinnestHeader, thickestHeader = 18, 40
 local events = CreateFrame("Frame")
 
@@ -102,13 +103,13 @@ function hud:SetHeaderHeight(height)
     self:Layout()
 end
 
--- Header items start at the end facing the game on the left side, mirrored on the right.
+-- Header items start at the screen edge end and run inward, so the two column sides mirror.
 function hud:PlaceHeaderItem(item, header, after)
     local onRight = self:IsRight()
-    local near, far = onRight and "LEFT" or "RIGHT", onRight and "RIGHT" or "LEFT"
-    local gap = after and 8 or config.inset
+    local near, far = onRight and "RIGHT" or "LEFT", onRight and "LEFT" or "RIGHT"
+    local gap = after and 4 or config.inset
     item:ClearAllPoints()
-    item:SetPoint(near, after or header, after and far or near, onRight and gap or -gap, 0)
+    item:SetPoint(near, after or header, after and far or near, onRight and -gap or gap, 0)
 end
 
 local function anchor(frame, host, scale, point)
@@ -592,6 +593,17 @@ function hud:RequestLayout()
     end)
 end
 
+-- Redraws one section where it sits, for changes that cannot move or resize anything else.
+function hud:RequestWidgetLayout(id)
+    local card = cards[id]
+    if not card or card.layoutScheduled then return end
+    card.layoutScheduled = true
+    C_Timer.After(0, function()
+        card.layoutScheduled = false
+        self:OutOfCombat("widget:" .. id, function() card.def.layout(card, card.body:IsShown()) end)
+    end)
+end
+
 function hud:IsVisible(id)
     return state and not state.collapsed and not state.widgets[id]
 end
@@ -647,20 +659,27 @@ local function setup()
                 if not definition.square and aboveID and cards[aboveID].header then
                     card.resizeAbove = aboveID
                 end
-                card.header:RegisterForDrag("LeftButton")
-                card.header:SetScript("OnMouseDown", function(header, button)
-                    if button == "LeftButton" then
-                        local _, cursorY = GetCursorPosition()
-                        header.dragged = false
-                        header.resizeCursorY = cursorY
-                    end
-                end)
-                card.header:SetScript("OnMouseUp", function(header) header.resizeCursorY = nil end)
-                card.header:SetScript("OnDragStart", function(header)
+                -- The game's own drag starts late, so watch the cursor from the moment the button goes down.
+                local function watchDrag(header)
+                    local _, cursorY = GetCursorPosition()
+                    if math.abs(cursorY - header.resizeCursorY) < dragThreshold then return end
                     header.dragged = true
-                    if card.resizeAbove then startResize(id) end
+                    header:SetScript("OnUpdate", nil)
+                    startResize(id)
+                end
+                card.header:SetScript("OnMouseDown", function(header, button)
+                    if button ~= "LeftButton" then return end
+                    local _, cursorY = GetCursorPosition()
+                    header.dragged = false
+                    header.resizeCursorY = cursorY
+                    if card.resizeAbove then header:SetScript("OnUpdate", watchDrag) end
                 end)
-                card.header:SetScript("OnDragStop", function() stopResize(true) end)
+                card.header:SetScript("OnMouseUp", function(header, button)
+                    if button ~= "LeftButton" then return end
+                    header:SetScript("OnUpdate", nil)
+                    header.resizeCursorY = nil
+                    stopResize(true)
+                end)
             end
             order[#order + 1] = id
             definition.create(card, config.widgets[id] or {})
