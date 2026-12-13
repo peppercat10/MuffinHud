@@ -8,7 +8,11 @@ local tabs = {
     { key = "guild", name = "Guild" },
     { key = "trade", name = "Trade/LFG" },
 }
-local whispers = { WHISPER = true, WHISPER_INFORM = true, BN_WHISPER = true, BN_WHISPER_INFORM = true }
+local whispers = {
+    WHISPER = true, WHISPER_INFORM = true, BN_WHISPER = true, BN_WHISPER_INFORM = true,
+    -- Replies the game sends in place of a whisper.
+    AFK = true, DND = true, IGNORED = true, BN_WHISPER_PLAYER_OFFLINE = true,
+}
 local guild = { GUILD = true, OFFICER = true }
 
 local function safeString(value)
@@ -139,6 +143,9 @@ local function create(card, options)
         hud:Hint(card.body, "Chat unavailable")
         return
     end
+    -- In "popout" mode the main chat frame drops whispers. The Whispers tab replaces the pop-up windows.
+    local setCVar = (C_CVar and C_CVar.SetCVar) or SetCVar
+    if setCVar then setCVar("whisperMode", "inline") end
     card.views, card.editBoxes = {}, {}
     for i, tab in ipairs(tabs) do makeLineView(card, tab, i, options) end
     selectTab(card, "general")
@@ -189,8 +196,21 @@ local function create(card, options)
     local hidden = CreateFrame("Frame", nil, UIParent)
     hidden:Hide()
     local adopted = {}
+    local function tuckWindow(source)
+        local name = source:GetName()
+        local function tuck(frame)
+            if frame then frame:SetParent(hidden) end
+        end
+        tuck(source)
+        if name then
+            tuck(_G[name .. "Tab"])
+            tuck(_G[name .. "ButtonFrame"])
+        end
+    end
     local function adopt(source)
-        if not source or adopted[source] or not source.AddMessage then return end
+        if not source or not source.AddMessage then return end
+        -- The game reuses whisper windows and can bring a hidden one back.
+        if adopted[source] then return tuckWindow(source) end
         adopted[source] = true
         local name = source:GetName()
         local box = source.editBox or (name and _G[name .. "EditBox"])
@@ -207,16 +227,11 @@ local function create(card, options)
                 end)
             end
         end
-        local function tuck(frame)
-            if frame then frame:SetParent(hidden) end
-        end
-        tuck(source)
-        if name then
-            tuck(_G[name .. "Tab"])
-            tuck(_G[name .. "ButtonFrame"])
-        end
+        tuckWindow(source)
     end
     local function adoptAll()
+        -- Temporary whisper windows are numbered past NUM_CHAT_WINDOWS; CHAT_FRAMES lists them.
+        for _, name in ipairs(CHAT_FRAMES or {}) do adopt(_G[name]) end
         for index = 1, NUM_CHAT_WINDOWS or 10 do adopt(_G["ChatFrame" .. index]) end
         hud:RequestLayout()
     end
@@ -232,11 +247,11 @@ local function create(card, options)
         end
     end
     adoptAll()
+    -- Adopt a new window at once: the game writes the whisper into it right after opening it.
     if ChatFrameUtil and ChatFrameUtil.OpenTemporaryWindow then
-        hooksecurefunc(ChatFrameUtil, "OpenTemporaryWindow", function()
-            hud:OutOfCombat("adoptChat", adoptAll)
-        end)
+        hooksecurefunc(ChatFrameUtil, "OpenTemporaryWindow", adoptAll)
     end
+    if FCF_OpenTemporaryWindow then hooksecurefunc("FCF_OpenTemporaryWindow", adoptAll) end
 end
 
 local function layout(card, visible)
