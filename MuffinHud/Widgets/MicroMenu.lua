@@ -85,11 +85,7 @@ local function makeResizeButton(parent)
     button.icon:SetVertexColor(unpack(hud.config.theme.accent))
     button.icon:SetPoint("CENTER")
     button.icon:SetSize(16, 16)
-    -- Sit in the corner facing the game world, mirroring the artwork on the right side.
-    local onRight = hud.config.side == "RIGHT"
-    if onRight then button.icon:SetTexCoord(1, 0, 0, 1) end
     button:SetSize(gripSize, gripSize)
-    button:SetPoint(onRight and "BOTTOMLEFT" or "BOTTOMRIGHT")
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.12)
     button:RegisterForDrag("LeftButton")
@@ -154,11 +150,16 @@ local function layout(card, visible)
         button:SetShown(shown)
         if shown then buttons[#buttons + 1] = button end
     end
+    -- The grip sits in the corner facing the game world, with its artwork mirrored on the right side.
+    local onRight = hud:IsRight()
+    card.resize.icon:SetTexCoord(onRight and 1 or 0, onRight and 0 or 1, 0, 1)
+    card.resize:ClearAllPoints()
+    card.resize:SetPoint(onRight and "BOTTOMLEFT" or "BOTTOMRIGHT")
     card.resize:SetShown(visible)
     local count = #buttons
     local width, height = card.body:GetSize()
     -- The icons share the row beside the corner grip.
-    local start = hud.config.side == "RIGHT" and gripSize or 0
+    local start = onRight and gripSize or 0
     width = math.max(0, width - gripSize)
     local gap = count > 0 and math.min(5, width / (2 * count)) or 0
     local buttonWidth = count > 0 and (width - gap * (count - 1)) / count or 0

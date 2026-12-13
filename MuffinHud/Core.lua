@@ -57,6 +57,26 @@ function hud:OutOfCombat(key, action)
     end
 end
 
+function hud:IsRight()
+    return config.side == "RIGHT"
+end
+
+function hud:SetSide(side)
+    self:OutOfCombat("side", function()
+        config.side = side
+        self:Layout()
+    end)
+end
+
+-- Header items start at the end opposite the title and run toward it.
+function hud:PlaceHeaderItem(item, header, after)
+    local onRight = self:IsRight()
+    local near, far = onRight and "LEFT" or "RIGHT", onRight and "RIGHT" or "LEFT"
+    local gap = after and 8 or config.inset
+    item:ClearAllPoints()
+    item:SetPoint(near, after or header, after and far or near, onRight and gap or -gap, 0)
+end
+
 local function anchor(frame, host, scale, point)
     if frame:GetScale() ~= scale then frame:SetScale(scale) end
     local oldPoint, oldHost, oldRelativePoint, x, y = frame:GetPoint(1)
@@ -109,7 +129,6 @@ local function makeCard(id, definition)
     border:SetPoint("BOTTOMRIGHT")
     border:SetHeight(1)
     local title = hud:Label(header, definition.title)
-    title:SetPoint("LEFT", config.inset, 0)
     body:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
     body:SetPoint("BOTTOMRIGHT")
     local card = { frame = frame, header = header, title = title, body = body, def = definition,
@@ -229,17 +248,16 @@ local function captureResizeOffsets()
     return offsets
 end
 
-local function widgetLeftInset()
-    return config.margin + (config.side == "RIGHT" and 0 or rail:GetWidth())
+-- The space on the screen edge side of a section: the dark border and the rail.
+local function edgeInset()
+    return config.margin + rail:GetWidth()
 end
 
 local function positionCard(card, y, height)
-    local left, right = widgetLeftInset(), config.inset
+    local left, right = edgeInset(), config.inset
     -- The footer reaches the column's edges, stopping only at the rail.
-    if card.def.headerless then
-        local onRight = config.side == "RIGHT"
-        left, right = onRight and 0 or rail:GetWidth(), onRight and rail:GetWidth() or 0
-    end
+    if card.def.headerless then left, right = rail:GetWidth(), 0 end
+    if hud:IsRight() then left, right = right, left end
     card.frame:ClearAllPoints()
     card.frame:SetPoint("TOPLEFT", sidebar, "TOPLEFT", left, y)
     card.frame:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -right, y)
@@ -309,7 +327,7 @@ local function sidebarSpace()
     for _, id in ipairs(order) do
         fixed = fixed + cards[id].headerHeight
     end
-    return screenWidth, math.max(0, screenHeight - fixed), widgetLeftInset() + config.inset
+    return screenWidth, math.max(0, screenHeight - fixed), edgeInset() + config.inset
 end
 
 local function measureSidebar(width, available, horizontalInset)
@@ -374,6 +392,9 @@ function hud:Layout()
     pendingLayout = false
     local side = config.side == "RIGHT" and "RIGHT" or "LEFT"
     local top, bottom = "TOP" .. side, "BOTTOM" .. side
+    rail:ClearAllPoints()
+    rail:SetPoint(top, UIParent, top)
+    rail:SetPoint(bottom, UIParent, bottom)
     rail:SetWidth(config.railWidth / rail:GetEffectiveScale())
     local screenWidth, available, horizontalInset = sidebarSpace()
     local preferredWidth = math.min(state.sidebarReferenceWidth or defaultSidebarWidth(screenWidth), screenWidth * 0.45)
@@ -398,6 +419,10 @@ function hud:Layout()
         if index == #order and card.def.headerless then offset = offset + remaining end
         positionCard(card, -offset, card.headerHeight + height)
         card.body:SetShown(visible)
+        if card.title then
+            card.title:ClearAllPoints()
+            card.title:SetPoint(side, hud:IsRight() and -config.inset or config.inset, 0)
+        end
         if card.def.layout then card.def.layout(card, visible) end
         offset = offset + card.headerHeight + height + config.gap
     end
@@ -446,11 +471,11 @@ local function setup()
         state.sidebarReferenceWidth = type(state.sidebarWidth) == "number" and state.sidebarWidth or nil
     end
     if state.collapsed == nil then state.collapsed = false end
+    hud.defaultSide = config.side
+    if state.side == "LEFT" or state.side == "RIGHT" then config.side = state.side end
     sidebar = CreateFrame("Frame", "MuffinHudSidebar", UIParent)
     hud:Tint(sidebar, theme.column):SetAllPoints()
     rail = CreateFrame("Button", "MuffinHudRail", UIParent)
-    rail:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
-    rail:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT")
     rail:SetFrameLevel(sidebar:GetFrameLevel() + 1)
     hud:Tint(rail, { 0, 0, 0, 1 }):SetAllPoints()
     rail:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
@@ -495,6 +520,8 @@ local function setup()
     end
     SLASH_MUFFINHUD1 = "/muffinhud"
     SlashCmdList.MUFFINHUD = toggleSidebar
+    -- Last, so a problem with the settings page cannot stop the sidebar from loading.
+    hud:SetupSettings(state)
 end
 
 events:RegisterEvent("PLAYER_LOGIN")

@@ -198,8 +198,10 @@ local function arrange(card, counts, total)
     local columns = math.max(1, math.floor((width + gap + 0.001) / step))
     local firstSlot = card.step and math.floor(scroll:GetVerticalScroll() / card.step + 0.5) * card.columns or 0
     local gridHeight = math.max(0, math.ceil(total / columns) * step - gap)
+    -- On the right the grid sits against the right edge. Slots still run left to right.
+    local originX = hud:IsRight() and math.max(0, width - (columns * step - gap)) or 0
     local geometryChanged = card.slotSize ~= slotSize or card.step ~= step
-        or card.columns ~= columns
+        or card.columns ~= columns or card.originX ~= originX
     local index = 0
     -- Grid order follows the actual bag and slot order, including empty cells.
     for _, bag in ipairs(card.bagIDs) do
@@ -213,7 +215,7 @@ local function arrange(card, counts, total)
                 local row = math.floor(index / columns)
                 button:SetSize(slotSize, slotSize)
                 button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", canvas, "TOPLEFT", column * step, -row * step)
+                button:SetPoint("TOPLEFT", canvas, "TOPLEFT", originX + column * step, -row * step)
                 button.gridIndex = index
             end
             updateSlot(button)
@@ -223,7 +225,7 @@ local function arrange(card, counts, total)
         for slot = count + 1, #slots do slots[slot]:Hide() end
     end
 
-    card.slotSize, card.step, card.columns = slotSize, step, columns
+    card.slotSize, card.step, card.columns, card.originX = slotSize, step, columns, originX
     canvas:SetWidth(width)
     canvas:SetHeight(math.max(1, gridHeight))
     scroll:UpdateScrollChildRect()
@@ -272,7 +274,6 @@ local function createSortButton(card)
         if canSort() then containers.SortBags() end
     end)
     button:SetSize(42, hud.config.headerHeight)
-    button:SetPoint("RIGHT", card.header, "RIGHT", -hud.config.inset, 0)
     card.sort = button
 end
 
@@ -282,8 +283,6 @@ local function create(card)
         return
     end
     local scroll = CreateFrame("ScrollFrame", nil, card.body)
-    scroll:SetPoint("TOPLEFT", 0, -verticalInset)
-    scroll:SetPoint("BOTTOMRIGHT", -scrollbarGutter, verticalInset)
     local canvas = CreateFrame("Frame", nil, scroll)
     canvas:SetSize(1, 1)
     scroll:SetScrollChild(canvas)
@@ -294,10 +293,7 @@ local function create(card)
     card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
     createSortButton(card)
     card.capacity = hud:Label(card.header, "", true)
-    card.capacity:SetPoint("RIGHT", card.sort or card.header, card.sort and "LEFT" or "RIGHT", -8, 0)
     card.scrollTrack = hud:Tint(card.body, theme.border, "ARTWORK")
-    card.scrollTrack:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
-    card.scrollTrack:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
     card.scrollTrack:SetWidth(3)
     card.scrollThumb = hud:Tint(card.body, theme.accent, "OVERLAY")
     card.scrollThumb:SetWidth(3)
@@ -345,6 +341,20 @@ local function create(card)
     end)
 end
 
+-- The scrollbar sits on the side facing the game, so the grid stays flush with the screen edge side.
+local function placeViewport(card)
+    local scroll, track = card.scroll, card.scrollTrack
+    local onRight = hud:IsRight()
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT", onRight and scrollbarGutter or 0, -verticalInset)
+    scroll:SetPoint("BOTTOMRIGHT", onRight and 0 or -scrollbarGutter, verticalInset)
+    local near, far = onRight and "RIGHT" or "LEFT", onRight and "LEFT" or "RIGHT"
+    local offset = onRight and -2 or 2
+    track:ClearAllPoints()
+    track:SetPoint("TOP" .. near, scroll, "TOP" .. far, offset, 0)
+    track:SetPoint("BOTTOM" .. near, scroll, "BOTTOM" .. far, offset, 0)
+end
+
 hud:Register("bags", {
     title = "Bags",
     bodyHeight = function(width) return getBodyHeight(width, visibleRows) end,
@@ -356,7 +366,14 @@ hud:Register("bags", {
             card.sort:SetShown(visible)
             updateSortButton(card)
         end
-        if card.capacity then card.capacity:SetShown(visible) end
-        if visible and card.scroll then requestArrange(card) end
+        if card.sort then hud:PlaceHeaderItem(card.sort, card.header) end
+        if card.capacity then
+            hud:PlaceHeaderItem(card.capacity, card.header, card.sort)
+            card.capacity:SetShown(visible)
+        end
+        if card.scroll then
+            placeViewport(card)
+            if visible then requestArrange(card) end
+        end
     end,
 })

@@ -5,7 +5,6 @@ local squareMask = "Interface\\ChatFrame\\ChatFrameBackground"
 local function createClock(card, options)
     local clock = hud:Label(card.header, "")
     card.clock = clock
-    clock:SetPoint("RIGHT", card.header, "RIGHT", -hud.config.inset, 0)
     clock:SetTextColor(unpack(theme.accent))
     local function updateClock()
         if options.localTime then
@@ -25,7 +24,6 @@ local function createTracking(card)
 
     local slot = CreateFrame("Frame", nil, card.header)
     slot:SetSize(26, hud.config.headerHeight - 2)
-    slot:SetPoint("RIGHT", card.clock, "LEFT", -8, 0)
     card.tracking = tracking
     card.trackingSlot = slot
     tracking:SetParent(slot)
@@ -113,6 +111,8 @@ local function create(card, options)
 end
 
 local function layout(card, visible)
+    hud:PlaceHeaderItem(card.clock, card.header)
+    if card.trackingSlot then hud:PlaceHeaderItem(card.trackingSlot, card.header, card.clock) end
     layoutTracking(card)
     local map = card.map
     if not map then return end

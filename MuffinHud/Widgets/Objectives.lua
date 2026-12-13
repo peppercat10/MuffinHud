@@ -35,7 +35,8 @@ local function questDetails(questID, accent)
     for _, objective in ipairs(objectives) do
         local text = valueOfType(objective.text, "string")
         if text and text ~= "" then
-            local line = "- " .. text
+            -- Right-justified lines carry their dash at the end.
+            local line = hud:IsRight() and (text .. " -") or ("- " .. text)
             if valueOfType(objective.finished, "boolean") then line = accent:WrapTextInColorCode(line) end
             lines[#lines + 1] = line
         end
@@ -69,7 +70,6 @@ local function makeRow(canvas, fontSize)
     row.details:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -2)
     for _, label in ipairs({ row.title, row.details }) do
         hud:UseBodyFont(label, fontSize)
-        label:SetJustifyH("LEFT")
         label:SetWordWrap(true)
         label:SetSpacing(2)
     end
@@ -90,6 +90,10 @@ local function refresh(card)
     local width = scroll:GetWidth()
     if width <= 12 then return end
     canvas:SetWidth(width)
+    local onRight = hud:IsRight()
+    local justify = onRight and "RIGHT" or "LEFT"
+    card.empty:ClearAllPoints()
+    card.empty:SetPoint(onRight and "TOPRIGHT" or "TOPLEFT", onRight and -9 or 9, -8)
     local count = valueOfType(questLog.GetNumQuestWatches(), "number") or 0
     local rowCount, y = 0, 0
     for index = 1, count do
@@ -105,6 +109,8 @@ local function refresh(card)
             row:SetWidth(width)
             row.title:SetWidth(width - 10)
             row.details:SetWidth(width - 10)
+            row.title:SetJustifyH(justify)
+            row.details:SetJustifyH(justify)
             row.title:SetText(title)
             row.title:SetTextColor(questTitleColor(questID))
             local details = questDetails(questID, card.accent)
@@ -157,7 +163,6 @@ local function create(card, options)
     card.accent = CreateColor(unpack(theme.accent))
     card.empty = hud:Label(card.body, "", true)
     hud:UseBodyFont(card.empty, card.fontSize)
-    card.empty:SetPoint("TOPLEFT", 9, -8)
     local listener = CreateFrame("Frame")
     local scheduled
     for _, event in ipairs(events) do listener:RegisterEvent(event) end
