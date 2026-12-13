@@ -1,0 +1,223 @@
+local _, hud = ...
+local theme = hud.config.theme
+local isSecret = issecretvalue or function() return false end
+local tabs = {
+    { key = "general", name = "General" },
+    { key = "whispers", name = "Whispers" },
+    { key = "guild", name = "Guild" },
+    { key = "trade", name = "Trade/LFG" },
+}
+local whispers = { WHISPER = true, WHISPER_INFORM = true, BN_WHISPER = true, BN_WHISPER_INFORM = true }
+local guild = { GUILD = true, OFFICER = true }
+
+local function safeString(value)
+    if not isSecret(value) and type(value) == "string" then return value end
+end
+
+local function messageType(id, event)
+    event = safeString(event)
+    if event and event:sub(1, 9) == "CHAT_MSG_" then return event:sub(10) end
+    if isSecret(id) or not id then return end
+    for key, info in pairs(ChatTypeInfo or {}) do
+        if type(info) == "table" and info.id == id then return key end
+    end
+end
+
+local function isTradeChannel(args)
+    if not args then return false end
+    local name = safeString(args[9]) or safeString(args[4]) or ""
+    name = name:lower():gsub("^%d+%.%s*", "")
+    return name:match("^trade") ~= nil or name:find("lookingforgroup", 1, true) ~= nil
+        or name:find("looking for group", 1, true) ~= nil or name == "lfg"
+end
+
+local function setTabStyle(view, selected)
+    view.strip:SetShown(selected or view.unread)
+    view.button.label:SetTextColor(unpack((selected or view.unread) and theme.accent or theme.muted))
+    view.background:SetShown(selected)
+end
+
+local function selectTab(card, key)
+    card.selected = key
+    for tab, view in pairs(card.views) do
+        local selected = tab == key
+        if selected then view.unread = false end
+        view.messages:SetShown(selected)
+        setTabStyle(view, selected)
+    end
+end
+
+local function hyperlinkTemplate()
+    if not C_XMLUtil or not C_XMLUtil.GetTemplateInfo then return end
+    local template = "InlineHyperlinkFrameTemplate"
+    local ok, info = pcall(C_XMLUtil.GetTemplateInfo, template)
+    if ok and info then return template end
+end
+
+local function makeLineView(card, tab, index, options)
+    local template = hyperlinkTemplate()
+    local messages = CreateFrame("ScrollingMessageFrame", nil, card.body, template)
+    messages:SetPoint("TOPLEFT", 8, -26)
+    messages:SetPoint("BOTTOMRIGHT", -8, 24)
+    hud:UseBodyFont(messages, options.fontSize)
+    messages:SetJustifyH("LEFT")
+    messages:SetIndentedWordWrap(true)
+    messages:SetSpacing(2)
+    messages:SetMaxLines(options.history)
+    messages:SetFading(false)
+    messages:SetHyperlinksEnabled(true)
+    messages:EnableMouse(true)
+    messages:EnableMouseWheel(true)
+    messages:SetScript("OnMouseWheel", function(self, delta)
+        if delta > 0 then self:ScrollUp() else self:ScrollDown() end
+    end)
+    if not template then
+        messages:SetScript("OnHyperlinkClick", function(_, link, text, button)
+            SetItemRef(link, text, button, ChatFrame1)
+        end)
+    end
+    local button = hud:Button(card.body, tab.name, function() selectTab(card, tab.key) end)
+    button:SetHeight(22)
+    local strip = hud:Tint(button, theme.accent, "ARTWORK")
+    strip:SetPoint("BOTTOMLEFT", 7, 0)
+    strip:SetPoint("BOTTOMRIGHT", -7, 0)
+    strip:SetHeight(1)
+    local background = hud:Tint(button, theme.header)
+    background:SetAllPoints()
+    card.views[tab.key] = { messages = messages, button = button, strip = strip, background = background, index = index }
+end
+
+local function create(card, options)
+    if C_AddOns.IsAddOnLoaded("ForeverChat") then
+        hud:Hint(card.body, "Turn off ForeverChat to use PepperHud chat.")
+        return
+    end
+    if not ChatFrame1 then
+        hud:Hint(card.body, "Chat unavailable")
+        return
+    end
+    card.views, card.editBoxes = {}, {}
+    for i, tab in ipairs(tabs) do makeLineView(card, tab, i, options) end
+    selectTab(card, "general")
+    local input = hud:Button(card.body, "Enter to chat", function()
+        local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+        if open then open("", ChatFrame1) end
+    end)
+    input:SetPoint("BOTTOMLEFT", 5, 1)
+    input:SetPoint("BOTTOMRIGHT", -5, 1)
+    input:SetHeight(21)
+    hud:Tint(input, theme.header):SetAllPoints()
+    local seen, ring, cursor = {}, {}, 1
+    local function firstCopy(source, args)
+        local id = args and args[11]
+        if not isSecret(id) and type(id) == "number" and id > 0 then
+            if seen[id] then return false end
+            if ring[cursor] then seen[ring[cursor]] = nil end
+            ring[cursor], seen[id] = id, true
+            cursor = cursor % 1024 + 1
+            return true
+        end
+        return source == ChatFrame1
+    end
+    local function add(view, text, red, green, blue, id, access, kind, event, args, notify)
+        local ok = pcall(view.messages.AddMessage, view.messages, text, red, green, blue, id, access, kind, event, args)
+        if ok and notify then
+            view.unread = true
+            setTabStyle(view, false)
+        end
+    end
+    local function capture(source, text, red, green, blue, id, access, kind, event, args)
+        if source == COMBATLOG or (not isSecret(text) and type(text) ~= "string") then return end
+        if isSecret(args) or type(args) ~= "table" or (canaccesstable and not canaccesstable(args)) then args = nil end
+        if not firstCopy(source, args) then return end
+        local chatType = messageType(id, event)
+        local destination
+        if whispers[chatType] then destination = "whispers"
+        elseif guild[chatType] then destination = "guild"
+        elseif chatType == "CHANNEL" and isTradeChannel(args) then destination = "trade" end
+        if destination ~= "trade" then
+            add(card.views.general, text, red, green, blue, id, access, kind, event, args, false)
+        end
+        if destination then
+            add(card.views[destination], text, red, green, blue, id, access, kind, event, args,
+                card.selected ~= destination and chatType ~= "WHISPER_INFORM" and chatType ~= "BN_WHISPER_INFORM")
+        end
+    end
+    local hidden = CreateFrame("Frame", nil, UIParent)
+    hidden:Hide()
+    local adopted = {}
+    local function adopt(source)
+        if not source or adopted[source] or not source.AddMessage then return end
+        adopted[source] = true
+        local name = source:GetName()
+        local box = source.editBox or (name and _G[name .. "EditBox"])
+        if box and not card.editBoxes[box] then
+            card.editBoxes[box] = true
+            -- The game still owns typing, channel selection, sending and slash commands.
+            if box:GetParent() ~= UIParent then box:SetParent(UIParent) end
+            box:HookScript("OnShow", function()
+                hud:OpenWidget("chat")
+                input:Hide()
+            end)
+            box:HookScript("OnHide", function() input:Show() end)
+        end
+        hooksecurefunc(source, "AddMessage", capture)
+        for _, nameOfMethod in ipairs({ "TransformMessages", "RemoveMessagesByPredicate" }) do
+            if source[nameOfMethod] then
+                local method = nameOfMethod
+                hooksecurefunc(source, method, function(_, ...)
+                    for _, view in pairs(card.views) do
+                        local update = view.messages[method]
+                        if update then pcall(update, view.messages, ...) end
+                    end
+                end)
+            end
+        end
+        local function tuck(frame)
+            if frame then frame:SetParent(hidden) end
+        end
+        tuck(source)
+        if name then
+            tuck(_G[name .. "Tab"])
+            tuck(_G[name .. "ButtonFrame"])
+        end
+    end
+    local function adoptAll()
+        for index = 1, NUM_CHAT_WINDOWS or 10 do adopt(_G["ChatFrame" .. index]) end
+        hud:RequestLayout()
+    end
+    for _, name in ipairs({ "GeneralDockManager", "ChatFrameMenuButton", "ChatFrameChannelButton",
+        "QuickJoinToastButton", "ChatFrameToggleVoiceDeafenButton", "ChatFrameToggleVoiceMuteButton" }) do
+        if _G[name] then _G[name]:SetParent(hidden) end
+    end
+    if ChatFrame1.GetNumMessages and ChatFrame1.GetMessageInfo then
+        local count = ChatFrame1:GetNumMessages()
+        for i = math.max(1, count - options.history + 1), count do
+            local ok, text, red, green, blue, id, access, kind, event, args = pcall(ChatFrame1.GetMessageInfo, ChatFrame1, i)
+            if ok then capture(ChatFrame1, text, red, green, blue, id, access, kind, event, args) end
+        end
+    end
+    adoptAll()
+    if ChatFrameUtil and ChatFrameUtil.OpenTemporaryWindow then
+        hooksecurefunc(ChatFrameUtil, "OpenTemporaryWindow", function()
+            hud:OutOfCombat("adoptChat", adoptAll)
+        end)
+    end
+end
+
+local function layout(card, visible)
+    if not card.views or not visible then return end
+    local width = (card.body:GetWidth() - 12) / #tabs
+    for _, view in pairs(card.views) do
+        view.button:ClearAllPoints()
+        view.button:SetPoint("TOPLEFT", card.body, "TOPLEFT", 6 + (view.index - 1) * width, 0)
+        view.button:SetWidth(width)
+    end
+    for box in pairs(card.editBoxes) do
+        box:ClearAllPoints()
+        box:SetPoint("BOTTOMLEFT", card.body, "BOTTOMLEFT", 4, 0)
+        box:SetPoint("BOTTOMRIGHT", card.body, "BOTTOMRIGHT", -4, 0)
+    end
+end
+
+hud:Register("chat", { title = "Chat", create = create, layout = layout })

@@ -1,0 +1,359 @@
+local _, hud = ...
+local theme = hud.config.theme
+local containers = C_Container
+local columns, visibleRows, maxGap = 7, 3, 4
+local scrollbarGutter, verticalInset = 7, 5
+local bagBindings = {
+    "TOGGLEBACKPACK", "OPENALLBAGS", "TOGGLEALLBAGS",
+    "TOGGLEBAG1", "TOGGLEBAG2", "TOGGLEBAG3", "TOGGLEBAG4", "TOGGLEBAG5", "TOGGLEKEYRING",
+}
+local interactionPanels = {
+    MERCHANT_SHOW = "merchant", MERCHANT_CLOSED = true,
+    BANKFRAME_OPENED = "bank", BANKFRAME_CLOSED = true,
+    MAIL_SHOW = "mail", MAIL_CLOSED = true,
+    AUCTION_HOUSE_SHOW = "auction", AUCTION_HOUSE_CLOSED = true,
+    TRADE_SHOW = "trade", TRADE_CLOSED = true,
+}
+
+local function overrideBagBindings(host)
+    -- Override the stock bag commands for this session without changing saved bindings.
+    local sink = CreateFrame("Button", "PepperHudBagBindingSink", host)
+    local function refresh()
+        hud:OutOfCombat("bagBindings", function()
+            ClearOverrideBindings(sink)
+            for _, command in ipairs(bagBindings) do
+                for _, key in ipairs({ GetBindingKey(command) }) do
+                    SetOverrideBindingClick(sink, true, key, sink:GetName())
+                end
+            end
+        end)
+    end
+    sink:RegisterEvent("UPDATE_BINDINGS")
+    sink:SetScript("OnEvent", refresh)
+    refresh()
+end
+
+local function hideNativeBags()
+    local function suppress(frame)
+        if not frame then return end
+        frame:Hide()
+        frame:HookScript("OnShow", function(self) self:Hide() end)
+    end
+    suppress(ContainerFrameCombinedBags)
+    suppress(KeyRingFrame)
+    for index = 1, NUM_CONTAINER_FRAMES or 13 do
+        suppress(_G["ContainerFrame" .. index])
+    end
+end
+
+local function showTooltip(button)
+    if not containers.GetContainerItemID(button.bag, button.slot) then return end
+    GameTooltip:SetOwner(button, hud.config.side == "RIGHT" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+    GameTooltip:SetBagItem(button.bag, button.slot)
+end
+
+local function hideTooltip(button)
+    if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+end
+
+local function pickup(button)
+    containers.PickupContainerItem(button.bag, button.slot)
+end
+
+local function click(button, mouseButton)
+    if mouseButton == "RightButton" then
+        if button.card.context == "merchant" and not IsModifiedClick() and not CursorHasItem() then
+            containers.UseContainerItem(button.bag, button.slot)
+        end
+        return
+    end
+    local item = containers.GetContainerItemInfo(button.bag, button.slot)
+    if item and IsModifiedClick() then
+        if item.hyperlink and HandleModifiedItemClick(item.hyperlink) then return end
+        if IsModifiedClick("SPLITSTACK") and not CursorHasItem() and not item.isLocked and item.stackCount > 1 then
+            if StackSplitFrame and StackSplitFrame.OpenStackSplitFrame then
+                StackSplitFrame:OpenStackSplitFrame(item.stackCount, button, "BOTTOMLEFT", "TOPLEFT")
+            elseif OpenStackSplitFrame then
+                OpenStackSplitFrame(item.stackCount, button, "BOTTOMLEFT", "TOPLEFT")
+            end
+        end
+    elseif CursorHasItem() or SpellIsTargeting() then
+        pickup(button)
+    end
+end
+
+local function updateAction(button)
+    -- The secure action targets the underlying slot even when its visual position changes.
+    local action = not button.card.context and "item" or nil
+    if button:GetAttribute("type2") ~= action then button:SetAttribute("type2", action) end
+end
+
+local function makeSlot(card, bag, slot)
+    local button = CreateFrame("Button", nil, card.canvas, "SecureActionButtonTemplate")
+    button.card, button.bag, button.slot = card, bag, slot
+    button:RegisterForClicks("AnyUp")
+    button:RegisterForDrag("LeftButton")
+    button:SetAttribute("useOnKeyDown", false)
+    button:SetAttribute("item2", bag .. " " .. slot)
+    for _, modifier in ipairs({ "alt-", "ctrl-", "shift-", "alt-ctrl-", "alt-shift-", "ctrl-shift-", "alt-ctrl-shift-" }) do
+        button:SetAttribute(modifier .. "type2", "")
+    end
+    updateAction(button)
+    button:SetScript("PostClick", click)
+    button:SetScript("OnDragStart", pickup)
+    button:SetScript("OnReceiveDrag", pickup)
+    button:SetScript("OnEnter", showTooltip)
+    button:SetScript("OnLeave", hideTooltip)
+    button:SetScript("OnHide", function(self)
+        hideTooltip(self)
+        if StackSplitFrame and StackSplitFrame.owner == self then StackSplitFrame:Hide() end
+    end)
+    button.SplitStack = function(self, count)
+        containers.SplitContainerItem(self.bag, self.slot, count)
+    end
+
+    button.border = hud:Tint(button, theme.border)
+    button.border:SetAllPoints()
+    local background = hud:Tint(button, theme.column, "BORDER")
+    background:SetPoint("TOPLEFT", 1, -1)
+    background:SetPoint("BOTTOMRIGHT", -1, 1)
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetAllPoints(background)
+    button.icon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+    button.cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+    button.cooldown:SetAllPoints(button.icon)
+    button.cooldown:SetDrawEdge(false)
+    local overlay = CreateFrame("Frame", nil, button)
+    overlay:SetAllPoints()
+    overlay:SetFrameLevel(button.cooldown:GetFrameLevel() + 1)
+    button.count = hud:Label(overlay, "")
+    hud:UseBodyFont(button.count)
+    button.count:SetPoint("BOTTOMRIGHT", -2, 1)
+    button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+    button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.13)
+    return button
+end
+
+local function updateSlot(button)
+    local item = containers.GetContainerItemInfo(button.bag, button.slot)
+    local quality = item and item.quality and ITEM_QUALITY_COLORS[item.quality]
+    if quality and item.quality > 1 then
+        button.border:SetColorTexture(quality.r, quality.g, quality.b, 1)
+    else
+        button.border:SetColorTexture(unpack(theme.border))
+    end
+    button.icon:SetTexture(item and item.iconFileID)
+    button.icon:SetDesaturated(item and item.isLocked or false)
+    button.count:SetText(item and item.stackCount > 1 and item.stackCount or "")
+    local start, duration, enabled = containers.GetContainerItemCooldown(button.bag, button.slot)
+    if item and (enabled == 1 or enabled == true) then
+        button.cooldown:SetCooldown(start, duration)
+    else
+        button.cooldown:SetCooldown(0, 0)
+    end
+    if GameTooltip:IsOwned(button) then
+        if item then showTooltip(button) else hideTooltip(button) end
+    end
+end
+
+local function setScroll(card, offset)
+    local scroll = card.scroll
+    local range = scroll:GetVerticalScrollRange()
+    offset = math.max(0, math.min(range, offset))
+    scroll:SetVerticalScroll(offset)
+
+    local height = scroll:GetHeight()
+    local overflow = range > 0 and height > 0
+    card.scrollTrack:SetShown(overflow)
+    card.scrollThumb:SetShown(overflow)
+    if overflow then
+        local thumbHeight = height * height / (height + range)
+        local thumbOffset = (height - thumbHeight) * offset / range
+        card.scrollThumb:SetHeight(thumbHeight)
+        card.scrollThumb:SetPoint("TOP", card.scrollTrack, "TOP", 0, -thumbOffset)
+    end
+end
+
+local function getSlotGeometry(width)
+    local gap = math.min(maxGap, width / (2 * columns))
+    return (width - (columns - 1) * gap) / columns, gap
+end
+
+local function getBodyHeight(bodyWidth)
+    local slotSize, gap = getSlotGeometry(math.max(0, bodyWidth - scrollbarGutter))
+    return visibleRows * slotSize + (visibleRows - 1) * gap + 2 * verticalInset
+end
+
+local function arrange(card, counts, total)
+    local scroll, canvas = card.scroll, card.canvas
+    local width, height = scroll:GetSize()
+    if width <= 0 or height <= 0 then return end
+    local slotSize, gap = getSlotGeometry(width)
+    -- On very short windows the sidebar may shrink every section.
+    gap = math.min(gap, height / (2 * visibleRows))
+    slotSize = math.min(slotSize, (height - (visibleRows - 1) * gap) / visibleRows)
+    local step = slotSize + gap
+    local firstRow = card.step and math.floor(scroll:GetVerticalScroll() / card.step + 0.5) or 0
+    local gridHeight = math.max(0, math.ceil(total / columns) * step - gap)
+    local top = math.max(0, (height - gridHeight) / 2)
+    local geometryChanged = card.slotSize ~= slotSize or card.step ~= step or card.gridTop ~= top
+    local index = 0
+    -- Grid order follows the actual bag and slot order, including empty cells.
+    for _, bag in ipairs(card.bagIDs) do
+        local slots = card.slots[bag]
+        local count = counts[bag]
+        for slot = 1, count do
+            local button = slots[slot] or makeSlot(card, bag, slot)
+            slots[slot] = button
+            if button.gridIndex ~= index or geometryChanged then
+                local column = index % columns
+                local row = math.floor(index / columns)
+                button:SetSize(slotSize, slotSize)
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", canvas, "TOPLEFT", column * step, -top - row * step)
+                button.gridIndex = index
+            end
+            updateSlot(button)
+            button:Show()
+            index = index + 1
+        end
+        for slot = count + 1, #slots do slots[slot]:Hide() end
+    end
+
+    card.slotSize, card.step, card.gridTop = slotSize, step, top
+    canvas:SetWidth(width)
+    canvas:SetHeight(math.max(1, top + gridHeight))
+    scroll:UpdateScrollChildRect()
+    setScroll(card, firstRow * step)
+end
+
+local function refresh(card)
+    for _, slots in pairs(card.slots) do
+        for _, button in ipairs(slots) do
+            if button:IsShown() then updateSlot(button) end
+        end
+    end
+end
+
+local function requestArrange(card)
+    card.needsArrange = true
+    if not card.visible then return end
+    local counts, total, free = {}, 0, 0
+    for _, bag in ipairs(card.bagIDs) do
+        local count = containers.GetContainerNumSlots(bag) or 0
+        counts[bag] = count
+        total = total + count
+        if count > 0 then free = free + containers.GetContainerNumFreeSlots(bag) end
+    end
+    card.capacity:SetFormattedText("%d/%d slots", total - free, total)
+    if InCombatLockdown() then return end
+    card.needsArrange = false
+    arrange(card, counts, total)
+end
+
+local function canSort()
+    return not CursorHasItem() and not InCombatLockdown()
+end
+
+local function updateSortButton(card)
+    if card.sort then
+        local enabled = canSort()
+        card.sort:SetEnabled(enabled)
+        card.sort.label:SetTextColor(unpack(enabled and theme.text or theme.muted))
+    end
+end
+
+local function createSortButton(card)
+    if not containers.SortBags then return end
+    local button = hud:Button(card.header, "Sort", function()
+        if canSort() then containers.SortBags() end
+    end)
+    button:SetSize(42, hud.config.headerHeight)
+    button:SetPoint("RIGHT", card.toggle, "LEFT", -2, 0)
+    card.sort = button
+end
+
+local function create(card)
+    if not containers or not containers.GetContainerItemInfo then
+        hud:Hint(card.body, "Inventory unavailable")
+        return
+    end
+    local scroll = CreateFrame("ScrollFrame", nil, card.body)
+    scroll:SetPoint("TOPLEFT", 0, -verticalInset)
+    scroll:SetPoint("BOTTOMRIGHT", -scrollbarGutter, verticalInset)
+    local canvas = CreateFrame("Frame", nil, scroll)
+    canvas:SetSize(1, 1)
+    scroll:SetScrollChild(canvas)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        if card.step then setScroll(card, self:GetVerticalScroll() - delta * card.step) end
+    end)
+    card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
+    createSortButton(card)
+    card.capacity = hud:Label(card.header, "", true)
+    card.capacity:SetPoint("RIGHT", card.sort or card.toggle, "LEFT", -8, 0)
+    card.scrollTrack = hud:Tint(card.body, theme.border, "ARTWORK")
+    card.scrollTrack:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
+    card.scrollTrack:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
+    card.scrollTrack:SetWidth(3)
+    card.scrollThumb = hud:Tint(card.body, theme.accent, "OVERLAY")
+    card.scrollThumb:SetWidth(3)
+    local bagIndex = Enum.BagIndex
+    for _, name in ipairs({ "Backpack", "Bag_1", "Bag_2", "Bag_3", "Bag_4", "ReagentBag" }) do
+        local bag = bagIndex[name]
+        if bag and not card.slots[bag] then
+            card.bagIDs[#card.bagIDs + 1] = bag
+            card.slots[bag] = {}
+        end
+    end
+
+    hideNativeBags()
+    overrideBagBindings(card.body)
+    local events = CreateFrame("Frame")
+    for _, event in ipairs({
+        "PLAYER_ENTERING_WORLD", "BAG_CONTAINER_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
+        "CURSOR_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+    }) do
+        events:RegisterEvent(event)
+    end
+    for event in pairs(interactionPanels) do events:RegisterEvent(event) end
+    events:SetScript("OnEvent", function(_, event)
+        local context = interactionPanels[event]
+        if context then
+            card.context = context ~= true and context or nil
+            hud:OutOfCombat("bagItemActions", function()
+                for _, slots in pairs(card.slots) do
+                    for _, button in ipairs(slots) do updateAction(button) end
+                end
+            end)
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            updateSortButton(card)
+            if card.needsArrange then requestArrange(card) end
+        elseif event == "CURSOR_CHANGED" or event == "PLAYER_REGEN_DISABLED" then
+            updateSortButton(card)
+        elseif card.visible then
+            if event == "PLAYER_ENTERING_WORLD" or event == "BAG_CONTAINER_UPDATE" or event == "BAG_UPDATE_DELAYED" then
+                requestArrange(card)
+            end
+            if card.needsArrange or event == "ITEM_LOCK_CHANGED" or event == "BAG_UPDATE_COOLDOWN" then
+                refresh(card)
+            end
+        end
+    end)
+end
+
+hud:Register("bags", {
+    title = "Bags",
+    reserve = true,
+    bodyHeight = getBodyHeight,
+    create = create,
+    layout = function(card, visible)
+        card.visible = visible
+        if card.sort then
+            card.sort:SetShown(visible)
+            updateSortButton(card)
+        end
+        if card.capacity then card.capacity:SetShown(visible) end
+        if visible and card.scroll then requestArrange(card) end
+    end,
+})
