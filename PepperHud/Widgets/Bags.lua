@@ -198,8 +198,7 @@ local function arrange(card, counts, total)
     local columns = math.max(1, math.floor((width + gap + 0.001) / step))
     local firstSlot = card.step and math.floor(scroll:GetVerticalScroll() / card.step + 0.5) * card.columns or 0
     local gridHeight = math.max(0, math.ceil(total / columns) * step - gap)
-    local top = math.max(0, (height - gridHeight) / 2)
-    local geometryChanged = card.slotSize ~= slotSize or card.step ~= step or card.gridTop ~= top
+    local geometryChanged = card.slotSize ~= slotSize or card.step ~= step
         or card.columns ~= columns
     local index = 0
     -- Grid order follows the actual bag and slot order, including empty cells.
@@ -214,7 +213,7 @@ local function arrange(card, counts, total)
                 local row = math.floor(index / columns)
                 button:SetSize(slotSize, slotSize)
                 button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", canvas, "TOPLEFT", column * step, -top - row * step)
+                button:SetPoint("TOPLEFT", canvas, "TOPLEFT", column * step, -row * step)
                 button.gridIndex = index
             end
             updateSlot(button)
@@ -224,9 +223,9 @@ local function arrange(card, counts, total)
         for slot = count + 1, #slots do slots[slot]:Hide() end
     end
 
-    card.slotSize, card.step, card.gridTop, card.columns = slotSize, step, top, columns
+    card.slotSize, card.step, card.columns = slotSize, step, columns
     canvas:SetWidth(width)
-    canvas:SetHeight(math.max(1, top + gridHeight))
+    canvas:SetHeight(math.max(1, gridHeight))
     scroll:UpdateScrollChildRect()
     setScroll(card, math.floor(firstSlot / columns) * step)
 end
