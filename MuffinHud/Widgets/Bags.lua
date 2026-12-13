@@ -19,21 +19,34 @@ local interactionPanels = {
     TRADE_SHOW = "trade", TRADE_CLOSED = true,
 }
 
--- Opens the section for a vendor, mailbox and the like, and afterwards puts things back as they were.
--- A section the player already had open, or has closed since, is left alone.
-local openedFor
+-- At a vendor, mailbox and the like, only Bags and Chat are left open. Afterwards the sections go back
+-- to how they were, except any the player has changed in the meantime. What to restore is saved, so
+-- that it survives a reload with the window open.
 local function followWindow(open)
+    local state = hud.state
     if open then
-        if hud:IsVisible("bags") then return end
-        openedFor = { sidebarHidden = hud:IsSidebarHidden(), sectionOpen = not hud.state.widgets.bags }
-        hud:OpenWidget("bags")
-    elseif openedFor then
-        local before = openedFor
-        openedFor = nil
-        if not hud:IsVisible("bags") then return end
-        -- Opening showed the sidebar; a section that was collapsed goes back to collapsed.
-        if not before.sectionOpen then hud:ToggleWidget("bags") end
+        if state.beforeWindow then return end
+        local before = { sidebarHidden = hud:IsSidebarHidden() and true or false, sections = {} }
+        state.beforeWindow = before
         if before.sidebarHidden then hud:ToggleSidebar() end
+        for _, card in ipairs(hud:Sections()) do
+            local collapsed = state.widgets[card.id] and true or false
+            -- Bags opens, Chat stays as it is, and the rest close. The footer has no header.
+            local wanted = card.id ~= "bags"
+            if card.header and card.id ~= "chat" and collapsed ~= wanted then
+                before.sections[card.id] = collapsed
+                hud:ToggleWidget(card.id)
+            end
+        end
+    elseif state.beforeWindow then
+        local before = state.beforeWindow
+        state.beforeWindow = nil
+        for _, card in ipairs(hud:Sections()) do
+            local was = before.sections[card.id]
+            local untouched = (state.widgets[card.id] and true or false) == (card.id ~= "bags")
+            if was ~= nil and untouched then hud:ToggleWidget(card.id) end
+        end
+        if before.sidebarHidden and not hud:IsSidebarHidden() then hud:ToggleSidebar() end
     end
 end
 
@@ -406,9 +419,12 @@ local function create(card)
     for event in pairs(interactionPanels) do events:RegisterEvent(event) end
     events:SetScript("OnEvent", function(_, event)
         local context = interactionPanels[event]
+        -- A reload or logout with a window open leaves the sections to be put back here.
+        if event == "PLAYER_ENTERING_WORLD" then followWindow(false) end
         if context then
             card.context = context ~= true and context or nil
             followWindow(card.context ~= nil)
+            hud:SetBagWindow(card.context ~= nil)
             hud:OutOfCombat("bagItemActions", function()
                 for _, slots in pairs(card.slots) do
                     for _, button in ipairs(slots) do updateAction(button) end

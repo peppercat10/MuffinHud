@@ -36,7 +36,7 @@ MuffinHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 - Two levels: headers (with their header buttons, and the footer icons), and the inside of one section. On a header PAD1 enters the section and PAD3 collapses or expands it. Inside, movement wraps and stays in the section, and PAD2 returns to the header; on the header level PAD2 releases. A button that acts and then rebinds a face button must register `AnyUp`.
 - Do not list addon frames with `GamepadMode.FrameControlsManager` or call into `SmartNavigation`. That was tried and raised "MuffinHud has been blocked" (`SetPreferredGamepadInteractTarget`). Reading `isUIFocused` is all we use.
 - Stock bag buttons and the radial menu call `ToggleBackpack_Combined` and its siblings, not the key commands, so `Widgets/Bags.lua` post-hooks them and calls `hud:FocusSection("bags")`.
-- Vendor, mail, bank, auction and trade windows open the Bags section and restore it on close (`followWindow` in `Widgets/Bags.lua`). They do not take controller focus.
+- Vendor, mail, bank, auction and trade windows open Bags and collapse every other section but Chat, then restore them on close (`followWindow` in `Widgets/Bags.lua`, saved as `state.beforeWindow`). They do not take controller focus. While one is open, PADRTRIGGER is bound to jump into the bags and, once there, PADLTRIGGER to go back.
 - Both levels are read as rows. A new scrolling list needs `muffinReveal(distance)` on its view, and mouse-only controls set `muffinNoFocus`.
 - Not yet confirmed on the client.
 

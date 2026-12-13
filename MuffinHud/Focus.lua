@@ -9,6 +9,8 @@ local macroName, macroIcon, macroBody = "MuffinHud", "INV_Drink_08", "/ToggleMuf
 local focused, current, highlight, proxy, keys, windowsHadFocus, holding
 -- The section being moved around in, or nil while moving between headers.
 local inside
+-- Set while a vendor, mailbox or trade window is open. windowKeys owns the trigger to the bags.
+local windowOpen, windowKeys
 
 local function column()
     return MuffinHudSidebar
@@ -301,6 +303,8 @@ local function focus()
         SetOverrideBindingClick(highlight, true, bound.pad, bound.name)
     end
     bindClicks()
+    -- Over one of those windows, the left trigger goes back to it.
+    if windowOpen then SetOverrideBindingClick(highlight, true, "PADLTRIGGER", "MuffinHudPadLeave") end
     highlight:Show()
     selectFirst()
 end
@@ -344,6 +348,42 @@ function hud:FocusSection(id)
     return true
 end
 
+-- The right trigger, over an open window: the controller moves into the bags.
+local function jumpToBags()
+    local card = hud:Section("bags")
+    if focused or not (card and gamepadEnabled()) or InCombatLockdown() then return end
+    if not hud:IsVisible("bags") then hud:OpenWidget("bags") end
+    focus()
+    select(card.header)
+    enter()
+end
+
+-- Bindings cannot change in combat, so the trigger is handed back before it and restored after.
+local function bindWindowKey()
+    if not windowKeys or InCombatLockdown() then return end
+    ClearOverrideBindings(windowKeys)
+    if windowOpen and gamepadEnabled() then
+        SetOverrideBindingClick(windowKeys, true, "PADRTRIGGER", "MuffinHudPadBags")
+    end
+end
+
+-- Called as a vendor, mailbox or trade window opens and closes.
+function hud:SetBagWindow(open)
+    if not (self.state and column() and self:Section("bags")) then return end
+    if not windowKeys then
+        build()
+        windowKeys = CreateFrame("Frame", nil, UIParent)
+        key("MuffinHudPadBags", "PADRTRIGGER", jumpToBags, "AnyUp")
+        key("MuffinHudPadLeave", "PADLTRIGGER", release, "AnyUp")
+    end
+    local wasOpen = windowOpen
+    windowOpen = open
+    -- Closing the window the controller was borrowed from gives it back to the game.
+    if wasOpen and not open and windowsHadFocus then release() end
+    -- A moment later, so that ours is set after the window's own bindings.
+    C_Timer.After(0.1, bindWindowKey)
+end
+
 SLASH_TOGGLEMUFFINHUD1 = "/togglemuffinhud"
 SlashCmdList.TOGGLEMUFFINHUD = toggle
 
@@ -358,12 +398,16 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 -- Sent just before combat rules take effect: the last moment to give the controller back.
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_ENTERING_WORLD" then
         self:UnregisterEvent(event)
         -- A short wait, so the saved macros have arrived and a second copy is not made.
         C_Timer.After(2, function() hud:OutOfCombat("macro", createMacro) end)
-    else
+    elseif event == "PLAYER_REGEN_DISABLED" then
         release()
+        if windowKeys then ClearOverrideBindings(windowKeys) end
+    else
+        bindWindowKey()
     end
 end)
