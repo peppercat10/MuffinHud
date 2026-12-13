@@ -44,7 +44,7 @@ MuffinHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 
 ## Validation and delivery
 
-Use the live Forever client for UI and API behavior. The user's development install has used a Windows junction from `_forever_/Interface/AddOns/MuffinHud` to the workspace addon folder. Verify the install path before assuming the client sees workspace edits. Reload with `/console reloadui`. When operating the client, verify chat is focused and that it contains the exact slash command before pressing Enter.
+Use the live Forever client for UI and API behavior. The user's development install has used a Windows junction from `_forever_/Interface/AddOns/MuffinHud` to the workspace addon folder. Verify the install path before assuming the client sees workspace edits. Reload with `/console reloadui`. A reload is enough for new widget files and manifest changes too; no game restart is needed. When operating the client, verify chat is focused and that it contains the exact slash command before pressing Enter.
 
 Validate the edited behavior in game and note what was verified. For layout work, check alignment, scrolling, and collapse and expansion. For capacity work, observe one equip or removal and compare the reported count before and after. A Lua 5.1 mock harness was used during development but is outside this repository.
 
