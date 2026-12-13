@@ -7,6 +7,7 @@ hud.config = {
     railWidth = 1, -- Screen pixels.
     gap = 6,
     inset = 8,
+    margin = 4, -- Dark border on the column's left and top.
     headerHeight = 24,
     fontSize = 12,
     order = { "minimap", "objectives", "bags", "chat", "menu" },

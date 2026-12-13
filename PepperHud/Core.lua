@@ -230,7 +230,7 @@ local function captureResizeOffsets()
 end
 
 local function widgetLeftInset()
-    return config.side == "RIGHT" and 0 or rail:GetWidth()
+    return config.margin + (config.side == "RIGHT" and 0 or rail:GetWidth())
 end
 
 local function positionCard(card, y, height)
@@ -296,7 +296,7 @@ end
 
 local function sidebarSpace()
     local screenWidth, screenHeight = UIParent:GetSize()
-    local fixed = config.inset + config.gap * math.max(0, #order - 1)
+    local fixed = config.margin + config.inset + config.gap * math.max(0, #order - 1)
     for _, id in ipairs(order) do
         fixed = fixed + cards[id].headerHeight
     end
@@ -380,7 +380,7 @@ function hud:Layout()
     sidebar:SetPoint(top, UIParent, top)
     sidebar:SetPoint(bottom, UIParent, bottom)
     sidebar:SetWidth(width)
-    local offset = 0
+    local offset = config.margin
     for index, id in ipairs(order) do
         local card = cards[id]
         local height = heights[id] or 0
