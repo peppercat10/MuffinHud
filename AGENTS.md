@@ -65,4 +65,4 @@ Use the live Forever client for UI and API behavior. The user's development inst
 
 Validate the edited behavior in game and note what was verified. For layout work, check alignment, scrolling, and collapse and expansion. For capacity work, observe one equip or removal and compare the reported count before and after. A Lua 5.1 mock harness was used during development but is outside this repository.
 
-The repository is `https://github.com/peppercat10/PepperHud`, branch `main`. Commit and push when the user asks. Keep the installable source under `MuffinHud/`. The standalone `MuffinHud.zip` is a release asset. It should contain the top-level `MuffinHud/` folder with the manifest inside it.
+The repository is `https://github.com/peppercat10/PepperHud`, branch `main`. Commit and push when the user asks. Keep the installable source under `MuffinHud/`. To release, set `## Version` in the manifest, commit, and push a matching tag such as `v0.6`. `.github/workflows/release.yml` zips the top-level `MuffinHud/` folder and publishes it as `MuffinHud.zip` on a GitHub release. Release only when the user asks.
