@@ -1,6 +1,8 @@
 # PepperHud
 
-PepperHud puts a borderless square minimap, a tracked quest list, the combined bag and a footer of menu icons in a dark sidebar. The map fills the sidebar's inner width. Scroll over it to zoom or open Blizzard's tracking dropdown beside the clock. Its chat panel has General, Whispers, Guild, and Trade/LFG tabs and uses WoW's chat input.
+PepperHud puts a borderless square minimap, a tracked quest list, the combined bag and a footer of menu icons in a dark sidebar. The map fills the sidebar's inner width. Scroll over it to zoom or open Blizzard's tracking dropdown beside the clock. Its chat panel has General, Whispers, Guild, and Trade/LFG tabs and has WoW's chat input docked inside it.
+
+General shows everything except Trade/LFG, and Guild shows guild and officer chat. PepperHud sets the game's **New Whispers** option to in-line so that whispers reach the Whispers tab. The option stays that way if you disable the addon; change it back in the game's Social settings.
 
 ## Install
 
@@ -9,9 +11,9 @@ PepperHud puts a borderless square minimap, a tracked quest list, the combined b
 
 Scroll over **Objectives** to see more tracked quests and their progress. Click a quest title to open its details in the world map.
 
-The **Bags** section combines your backpack and equipped bags into a scrollable grid with seven columns sized to fill the available width. The header shows total capacity, and an indicator appears at the right edge when there are more rows to scroll through. The keyring is omitted. Hover for an item's tooltip, right-click to use or equip it, or drag it to another slot. Items stay in their assigned slots between sessions. Swapping bags updates the grid's capacity automatically and can shift the grid positions of slots in later bags. **Sort** in the Bags header runs WoW's bag sort and the grid displays the new order. Use the header's plus or minus to show or hide the grid. The section reserves space when minimized, and stock bag shortcuts such as **B** are inactive while the widget is enabled.
+The **Bags** section combines your backpack and equipped bags into a scrollable grid anchored to the top left. It has seven columns at the default width and fits more as the sidebar gets wider. The header shows total capacity, and an indicator appears at the right edge when there are more rows to scroll through. The keyring is omitted. Hover for an item's tooltip, right-click to use or equip it, or drag it to another slot. Items stay in their assigned slots between sessions. Swapping bags updates the grid's capacity automatically and can shift the grid positions of slots in later bags. **Sort** in the Bags header runs WoW's bag sort and the grid displays the new order. Stock bag shortcuts such as **B** are inactive while the widget is enabled.
 
-Each header's minus or plus toggles its contents. The arrow at the top collapses the sidebar into a clickable edge line. `/pepperhud` also toggles the sidebar. Layout changes queued during combat apply when combat ends.
+Click a section header to collapse or expand it. Drag the Objectives, Bags or Chat header to resize it against the section above, and drag the grip in the bottom corner to change the sidebar's width. Click the thin black line at the screen edge, or type `/pepperhud`, to hide or show the sidebar. Layout changes queued during combat apply when combat ends.
 
 ## Customize
 

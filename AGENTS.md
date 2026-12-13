@@ -5,7 +5,10 @@
 PepperHud is a standalone Lua addon for **WoW Forever**, targeting interface `16001`. It brings selected HUD elements into one dark sidebar for a widescreen window. The user iterates on the addon in the live client, one widget at a time. Preserve the current layout and interactions when making a targeted change.
 
 - The sidebar fills the screen height and defaults to the left. The side, sizing, order, and theme are editable in `PepperHud/Config.lua`.
-- The top control collapses the sidebar into a clickable edge rail. The Map, Objectives, Bags, and Chat headers control their own sections. The icon footer has no header or individual toggle.
+- A black rail one screen pixel wide stays on the screen edge. Clicking it, or `/pepperhud`, hides or shows the sidebar. There is no sidebar title or collapse button.
+- A small dark border (`margin`) runs along the column's left and top. The footer ignores the side and bottom insets and stops only at the rail.
+- Clicking a Map, Objectives, Bags, or Chat header collapses or expands that section. The icon footer has no header or individual toggle.
+- Dragging the Objectives, Bags, or Chat header moves its boundary with the section above. Dragging the footer's corner grip changes the sidebar width.
 - Aim for a consistent dark style with compact, readable text. ForeverChat inspired the tab split. PepperHud owns the layout and artwork treatment.
 - The scope currently omits XP, reputation, coordinates, gold, minimap addon buttons, and custom controller or keyboard mappings. Keep the third-party addon checks and optional dependencies out of the manifest and widgets. The user's setup assumes PepperHud owns the relevant HUD areas.
 
@@ -13,15 +16,15 @@ PepperHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 
 `PepperHud/` is the folder WoW loads from `Interface/AddOns`. The `.toc` loads config, core, and widgets in that order. Each Lua file receives the shared `hud` table via `...`. There are no external libraries or build steps. Use Lua 5.1-compatible syntax and verify game APIs against Forever where client variants differ.
 
-`Core.lua` initializes at `PLAYER_LOGIN`, owns sidebar layout, and stores collapsed state in per-character `PepperHudState`. Register widgets through `hud:Register(id, definition)`, then add them to the manifest and the configured widget order. Widgets build their content in `card.body`. Use `layout(card, visible)` for geometry, `bodyHeight(width)` for width-dependent height, `reserve` to keep space while minimized, and `headerless` for footer-style content. Chat absorbs flexible height. Use the existing combat deferral for protected frame changes.
+`Core.lua` initializes at `PLAYER_LOGIN`, owns sidebar layout, and stores collapsed state, section resize offsets, and sidebar width in per-character `PepperHudState`. Register widgets through `hud:Register(id, definition)`, then add them to the manifest and the configured widget order. Widgets build their content in `card.body`. Use `layout(card, visible)` for geometry, `bodyHeight(width)` for width-dependent height, `minBodyHeight(width, options)` for the smallest useful height, `reserve` to keep space while minimized (no current widget uses it), and `headerless` for footer-style content. Chat absorbs flexible height. A collapsed section gives its height to the next expanded section below it, other than the square map. Use the existing combat deferral for protected frame changes.
 
 | Widget | Current behavior and implementation |
 | --- | --- |
 | Map | The native minimap supplies terrain, pins, zoom, and tracking. PepperHud docks it as a borderless square that fills the panel width and puts the native tracking dropdown and a clock in the header. The clock defaults to local time. Trainer tracking appeared unreliable in the stock client during testing too. Compare stock behavior before changing tracking. |
-| Objectives | PepperHud renders watched quests from `C_QuestLog` in a scrollable list. It shares the chat font and size, shows progress and turn-in state, and opens the corresponding quest when clicked. The stock objective tracker is hidden. |
-| Bags | PepperHud renders its own grid over real inventory slots. Seven square columns fill the width from the left edge to the right scrollbar gutter. The viewport fits three whole rows and scrolls by row. The header shows occupied slots over total capacity. The grid appears when the section is expanded, and stock bag shortcuts such as **B** are intercepted while the widget runs. |
-| Chat | PepperHud renders General, Whispers, Guild, and Trade/LFG tabs. It hooks native chat output, deduplicates messages delivered to multiple frames, and keeps WoW's edit box for typing, sending, and slash commands. Preserve link handling and guards for restricted API values. |
-| Footer | PepperHud draws a single row of clickable icons on the sidebar background. It uses Blizzard's existing icon artwork and routes clicks to the game's menu actions. The stock micro menu stays hidden during normal gameplay. Leave a custom icon set for a later design discussion. |
+| Objectives | PepperHud renders watched quests from `C_QuestLog` in a scrollable list. It shares the chat font and size, colors titles by quest difficulty, shows progress and turn-in state, and opens the corresponding quest when clicked. The stock objective tracker is hidden. |
+| Bags | PepperHud renders its own grid over real inventory slots. Square slots are sized to give seven columns at the default width, and a wider sidebar fits more columns. The grid stays anchored to the top left. The viewport starts at three rows, can be resized, and scrolls by row. The header shows occupied slots over total capacity. The grid appears when the section is expanded, and stock bag shortcuts such as **B** are intercepted while the widget runs. |
+| Chat | PepperHud renders General, Whispers, Guild, and Trade/LFG tabs. It hooks native chat output, deduplicates messages delivered to multiple frames, and keeps WoW's edit box for typing, sending, and slash commands. See Chat details below. Preserve link handling and guards for restricted API values. |
+| Footer | PepperHud draws a single row of clickable icons on the sidebar background. The row spans the column, sits flush with the bottom of the screen, and keeps the resize grip in the corner facing the game world. It uses Blizzard's existing icon artwork and routes clicks to the game's menu actions. The stock micro menu stays hidden during normal gameplay. Leave a custom icon set for a later design discussion. |
 
 ## Inventory details
 
@@ -31,10 +34,17 @@ PepperHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 - A live bag removal changed the grid from 72 to 60 cells. The first three rows looked the same because both grids overflowed the viewport. For capacity bugs, compare total rendered cells, reported capacity, and the bottom of the scroll range. WoW's `/eventtrace` can confirm the event sequence.
 - Preserve secure item buttons, drag and drop, tooltips, and stock slot interactions when changing visuals. Switching bags can shift later slots because the grid follows actual container order.
 
+## Chat details
+
+- General shows everything except Trade/LFG, including whispers and guild chat. Whispers includes AFK, DND, ignored, and Battle.net offline replies. Guild holds guild and officer chat only. Trade/LFG matches channel names for trade and group finding.
+- The game's edit box is docked in the widget's input row and is visible only while it has focus. The game re-anchors it, so a `SetPoint` hook docks it again. The default "im" chat style leaves an idle box shown.
+- PepperHud sets the `whisperMode` CVar to `inline`. In `popout` mode the main chat frame drops whispers, and Battle.net whispers did not reach the Whispers tab. This changes a game setting that persists without the addon.
+- Temporary chat windows are numbered past `NUM_CHAT_WINDOWS`. Adopt them from `CHAT_FRAMES`, as soon as they open.
+
 ## Validation and delivery
 
 Use the live Forever client for UI and API behavior. The user's development install has used a Windows junction from `_forever_/Interface/AddOns/PepperHud` to the workspace addon folder. Verify the install path before assuming the client sees workspace edits. Reload with `/console reloadui`. When operating the client, verify chat is focused and that it contains the exact slash command before pressing Enter.
 
 Validate the edited behavior in game and note what was verified. For layout work, check alignment, scrolling, and collapse and expansion. For capacity work, observe one equip or removal and compare the reported count before and after. A Lua 5.1 mock harness was used during development but is outside this repository.
 
-Keep the installable source under `PepperHud/`. The standalone `PepperHud.zip` is a release asset. It should contain the top-level `PepperHud/` folder with the manifest inside it.
+The repository is `https://github.com/peppercat10/PepperHud`, branch `main`. Commit and push when the user asks. Keep the installable source under `PepperHud/`. The standalone `PepperHud.zip` is a release asset. It should contain the top-level `PepperHud/` folder with the manifest inside it.
