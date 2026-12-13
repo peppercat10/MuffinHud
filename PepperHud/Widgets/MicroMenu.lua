@@ -1,24 +1,24 @@
 local _, hud = ...
+-- Left, right, top, and bottom of the visible artwork within each full texture.
 local entries = {
-    { "CharacterMicroButton", "Character" },
-    { "ProfessionMicroButton", "Professions" },
-    { "SpellbookMicroButton", "Spellbook" },
-    { "TalentMicroButton", "Talents" },
-    { "LegacyMicroButton", "Legacy" },
-    { "QuestLogMicroButton", "Quest Log" },
-    { "GuildMicroButton", "Guild" },
-    { "LFDMicroButton", "Group Finder" },
-    { "CollectionsMicroButton", "Collections" },
-    { "MainMenuMicroButton", "Game Menu" },
-    { "HelpMicroButton", "Help" },
-    { "StoreMicroButton", "Shop" },
+    { "CharacterMicroButton", "Character", 0,    1,    0.15, 1    },
+    { "ProfessionMicroButton", "Professions", 0.14, 0.87, 0.24, 0.75 },
+    { "SpellbookMicroButton", "Spellbook", 0.17, 0.80, 0.18, 0.81 },
+    { "TalentMicroButton", "Talents", 0.19, 0.80, 0.21, 0.77 },
+    { "LegacyMicroButton", "Legacy", 0.21, 0.79, 0.17, 0.82 },
+    { "QuestLogMicroButton", "Quest Log", 0.33, 0.66, 0.14, 0.84 },
+    { "GuildMicroButton", "Guild", 0.20, 0.79, 0.18, 0.83 },
+    { "LFDMicroButton", "Group Finder", 0.18, 0.80, 0.24, 0.75 },
+    { "CollectionsMicroButton", "Collections", 0.16, 0.84, 0.20, 0.77 },
+    { "MainMenuMicroButton", "Game Menu", 0.22, 0.76, 0.13, 0.85 },
+    { "HelpMicroButton", "Help", 0.22, 0.76, 0.13, 0.85 },
 }
 
 local function setIcon(button)
     local icon, source = button.icon, button.source
     if source == CharacterMicroButton then
         SetPortraitTexture(icon, "player")
-        icon:SetTexCoord(0.10, 0.90, 0.10, 0.90)
+        icon:SetTexCoord(0, 1, 0, 1)
         return
     end
 
@@ -26,23 +26,23 @@ local function setIcon(button)
     local atlas = normal and normal:GetAtlas()
     local info = atlas and C_Texture.GetAtlasInfo(atlas)
     if info then
-        -- Use the artwork within the stock button's gold frame.
-        local left, right = info.leftTexCoord, info.rightTexCoord
-        local top, bottom = info.topTexCoord, info.bottomTexCoord
-        local insetX, insetY = (right - left) * 0.17, (bottom - top) * 0.19
         icon:SetTexture(info.file)
-        icon:SetTexCoord(left + insetX, right - insetX, top + insetY, bottom - insetY)
+        icon:SetTexCoord(info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord)
     elseif normal and normal:GetTexture() then
         icon:SetTexture(normal:GetTexture())
         icon:SetTexCoord(normal:GetTexCoord())
     else
         icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+        icon:SetTexCoord(0, 1, 0, 1)
     end
 end
 
-local function makeButton(parent, source, label)
+local function makeButton(parent, source, entry)
     local button = CreateFrame("Button", nil, parent, "SecureActionButtonTemplate")
-    button.source, button.menuLabel = source, label
+    button.source, button.menuLabel = source, entry[2]
+    button.iconCenterX = (entry[3] + entry[4]) / 2
+    button.iconCenterY = (entry[5] + entry[6]) / 2
+    button.iconHeight = entry[6] - entry[5]
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:SetAttribute("type", "click")
     button:SetAttribute("clickbutton", source)
@@ -62,8 +62,6 @@ local function makeButton(parent, source, label)
         end)
     end
     button.icon = button:CreateTexture(nil, "ARTWORK")
-    button.icon:SetPoint("TOPLEFT", 1, -1)
-    button.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.12)
     button:SetScript("OnEnter", function(self)
@@ -88,7 +86,14 @@ local function create(card)
     card.buttons = {}
     for _, entry in ipairs(entries) do
         local source = _G[entry[1]]
-        if source then card.buttons[#card.buttons + 1] = makeButton(card.body, source, entry[2]) end
+        if source then card.buttons[#card.buttons + 1] = makeButton(card.body, source, entry) end
+    end
+    card.dividers = {}
+    for index = 1, #card.buttons - 1 do
+        local divider = hud:Tint(card.body, hud.config.theme.border, "ARTWORK")
+        divider:SetWidth(1)
+        divider:Hide()
+        card.dividers[index] = divider
     end
     hud:WatchNativeParent(menu, card.hidden)
     if UpdateMicroButtons then
@@ -110,17 +115,34 @@ local function layout(card, visible)
         button:SetShown(shown)
         if shown then buttons[#buttons + 1] = button end
     end
-    if #buttons == 0 then return end
+    local count = #buttons
+    local width, height = card.body:GetSize()
+    local gap = count > 0 and math.min(5, width / (2 * count)) or 0
+    local buttonWidth = count > 0 and (width - gap * (count - 1)) / count or 0
+    local buttonHeight = height - 3
+    local fits = buttonWidth > 0 and buttonHeight > 0
 
-    local gap = math.min(5, card.body:GetWidth() / (2 * #buttons))
-    local size = math.min(26, card.body:GetHeight() - 3, (card.body:GetWidth() - gap * (#buttons - 1)) / #buttons)
-    if size <= 0 then return end
-    local span = #buttons * size + (#buttons - 1) * gap
+    for index, divider in ipairs(card.dividers) do
+        local shown = fits and index < count
+        divider:SetShown(shown)
+        if shown then
+            divider:SetHeight(math.min(18, buttonHeight * 0.7))
+            divider:SetPoint("LEFT", buttons[index], "RIGHT", (gap - divider:GetWidth()) / 2, 0)
+        end
+    end
+    if not fits then return end
+    -- Keep the widest artwork inside its button at narrow sidebar widths.
+    local artworkHeight = math.min(buttonHeight * 0.75, buttonWidth * 0.68)
     for index, button in ipairs(buttons) do
-        button:SetSize(size, size)
+        button:SetSize(buttonWidth, buttonHeight)
         button:ClearAllPoints()
-        button:SetPoint("CENTER", card.body, "CENTER", -span / 2 + size / 2 + (index - 1) * (size + gap), 0)
+        local center = -width / 2 + buttonWidth / 2 + (index - 1) * (buttonWidth + gap)
+        button:SetPoint("CENTER", card.body, "CENTER", center, 0)
         setIcon(button)
+        local textureSize = artworkHeight / button.iconHeight
+        button.icon:SetSize(textureSize, textureSize)
+        button.icon:SetPoint("CENTER", button, "CENTER",
+            (0.5 - button.iconCenterX) * textureSize, (button.iconCenterY - 0.5) * textureSize)
         button.icon:SetAlpha(button.source:IsEnabled() and 1 or 0.45)
     end
 end
