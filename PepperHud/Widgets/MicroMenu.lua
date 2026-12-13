@@ -1,4 +1,5 @@
 local _, hud = ...
+local gripSize = 18
 -- Left, right, top, and bottom of the visible artwork within each full texture.
 local entries = {
     { "CharacterMicroButton", "Character", 0,    1,    0.15, 1    },
@@ -83,6 +84,12 @@ local function makeResizeButton(parent)
     button.icon:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     button.icon:SetVertexColor(unpack(hud.config.theme.accent))
     button.icon:SetPoint("CENTER")
+    button.icon:SetSize(16, 16)
+    -- Sit in the corner facing the game world, mirroring the artwork on the right side.
+    local onRight = hud.config.side == "RIGHT"
+    if onRight then button.icon:SetTexCoord(1, 0, 0, 1) end
+    button:SetSize(gripSize, gripSize)
+    button:SetPoint(onRight and "BOTTOMLEFT" or "BOTTOMRIGHT")
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.12)
     button:RegisterForDrag("LeftButton")
@@ -115,7 +122,7 @@ local function create(card)
         if source then card.buttons[#card.buttons + 1] = makeButton(card.body, source, entry) end
     end
     card.dividers = {}
-    for index = 1, #card.buttons do
+    for index = 1, #card.buttons - 1 do
         local divider = hud:Tint(card.body, hud.config.theme.border, "ARTWORK")
         divider:SetWidth(1)
         divider:Hide()
@@ -148,9 +155,11 @@ local function layout(card, visible)
         if shown then buttons[#buttons + 1] = button end
     end
     card.resize:SetShown(visible)
-    if visible then buttons[#buttons + 1] = card.resize end
     local count = #buttons
     local width, height = card.body:GetSize()
+    -- The icons share the row beside the corner grip.
+    local start = hud.config.side == "RIGHT" and gripSize or 0
+    width = math.max(0, width - gripSize)
     local gap = count > 0 and math.min(5, width / (2 * count)) or 0
     local buttonWidth = count > 0 and (width - gap * (count - 1)) / count or 0
     local buttonHeight = height - 3
@@ -170,19 +179,13 @@ local function layout(card, visible)
     for index, button in ipairs(buttons) do
         button:SetSize(buttonWidth, buttonHeight)
         button:ClearAllPoints()
-        local center = -width / 2 + buttonWidth / 2 + (index - 1) * (buttonWidth + gap)
-        button:SetPoint("CENTER", card.body, "CENTER", center, 0)
-        if button == card.resize then
-            local iconSize = math.min(buttonWidth, buttonHeight) * 0.8
-            button.icon:SetSize(iconSize, iconSize)
-        else
-            setIcon(button)
-            local textureSize = artworkHeight / button.iconHeight
-            button.icon:SetSize(textureSize, textureSize)
-            button.icon:SetPoint("CENTER", button, "CENTER",
-                (0.5 - button.iconCenterX) * textureSize, (button.iconCenterY - 0.5) * textureSize)
-            button.icon:SetAlpha(button.source:IsEnabled() and 1 or 0.45)
-        end
+        button:SetPoint("LEFT", card.body, "LEFT", start + (index - 1) * (buttonWidth + gap), 0)
+        setIcon(button)
+        local textureSize = artworkHeight / button.iconHeight
+        button.icon:SetSize(textureSize, textureSize)
+        button.icon:SetPoint("CENTER", button, "CENTER",
+            (0.5 - button.iconCenterX) * textureSize, (button.iconCenterY - 0.5) * textureSize)
+        button.icon:SetAlpha(button.source:IsEnabled() and 1 or 0.45)
     end
 end
 

@@ -234,9 +234,15 @@ local function widgetLeftInset()
 end
 
 local function positionCard(card, y, height)
+    local left, right = widgetLeftInset(), config.inset
+    -- The footer reaches the column's edges, stopping only at the rail.
+    if card.def.headerless then
+        local onRight = config.side == "RIGHT"
+        left, right = onRight and 0 or rail:GetWidth(), onRight and rail:GetWidth() or 0
+    end
     card.frame:ClearAllPoints()
-    card.frame:SetPoint("TOPLEFT", sidebar, "TOPLEFT", widgetLeftInset(), y)
-    card.frame:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -config.inset, y)
+    card.frame:SetPoint("TOPLEFT", sidebar, "TOPLEFT", left, y)
+    card.frame:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -right, y)
     card.frame:SetHeight(height)
 end
 
@@ -296,7 +302,10 @@ end
 
 local function sidebarSpace()
     local screenWidth, screenHeight = UIParent:GetSize()
-    local fixed = config.margin + config.inset + config.gap * math.max(0, #order - 1)
+    -- A trailing footer sits flush with the bottom of the screen.
+    local last = cards[order[#order]]
+    local bottomInset = last and last.def.headerless and 0 or config.inset
+    local fixed = config.margin + bottomInset + config.gap * math.max(0, #order - 1)
     for _, id in ipairs(order) do
         fixed = fixed + cards[id].headerHeight
     end
