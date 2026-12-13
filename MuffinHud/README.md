@@ -17,7 +17,7 @@ Click a section header to collapse or expand it. Drag the Objectives, Bags or Ch
 
 ## Customize
 
-**Settings > AddOns > MuffinHud** holds every option. Under **General**, **Column side** moves the sidebar to the left or right immediately, or when combat ends, and mirrors the headers, tracked quests, bag grid and resize grip. The choice is saved for each character. **Category font size** sizes all the text in the section headers, and **Category thickness** sets how tall the headers are.
+**Settings > AddOns > MuffinHud** holds every option. Under **General**, **Column side** moves the sidebar to the left or right immediately, or when combat ends, and mirrors the headers, tracked quests, bag grid and resize grip. The choice is saved for each character. **Color scheme** offers **Default**, **OLED**, which uses black wherever it can, and **Blizzard**, with gold accents, stone backgrounds and the game's frame borders; press **Reload UI** to apply a change. **Category font size** sizes all the text in the section headers, and **Category thickness** sets how tall the headers are.
 
 Under **Bags**, you can turn the Bags section off, which brings back Blizzard's bags after a UI reload, and sets the slot size with a slider or by typing a number. Clear the number to return to seven slots per row. **Count font size** sets the font size of the stack numbers.
 

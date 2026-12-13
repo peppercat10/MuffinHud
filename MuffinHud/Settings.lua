@@ -191,6 +191,11 @@ function hud:SetupSettings(state)
             state.side = side
             self:SetSide(side)
         end)
+    -- Colors are read as things are built, so a new scheme applies on reload.
+    self:AddSettingDropdown(category, "colorScheme", "Color scheme", "default",
+        { { "default", "Default" }, { "oled", "OLED" }, { "blizzard", "Blizzard" } },
+        function() return self.config.schemes[state.colorScheme] and state.colorScheme or "default" end,
+        function(scheme) state.colorScheme = scheme end)
     local smallest, largest, textSize = self:TextSizeRange()
     self:AddSettingSlider(category, "textSize", "Category font size", textSize, smallest, largest,
         function() return self:TextSize() end,

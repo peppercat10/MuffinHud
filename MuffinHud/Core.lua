@@ -135,6 +135,26 @@ function hud:WatchNativeParent(frame, host)
     end)
 end
 
+-- A scheme may cover a flat background with tiled game art, darkened so that text stays readable.
+local function paint(texture, art)
+    texture:SetAllPoints()
+    if not art then return end
+    texture:SetTexture(art, "REPEAT", "REPEAT")
+    texture:SetHorizTile(true)
+    texture:SetVertTile(true)
+    texture:SetVertexColor(0.7, 0.7, 0.7)
+end
+
+-- The frame a scheme may put around a section. It sits above the contents and takes no clicks.
+local function addEdge(frame)
+    if not theme.edgeArt then return end
+    local edge = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    edge:SetAllPoints()
+    edge:SetFrameLevel(frame:GetFrameLevel() + 10)
+    edge:SetBackdrop({ edgeFile = theme.edgeArt, edgeSize = 12 })
+    edge:SetBackdropBorderColor(unpack(theme.border))
+end
+
 local function makeCard(id, definition)
     local frame = CreateFrame("Frame", nil, sidebar)
     local body = CreateFrame("Frame", nil, frame)
@@ -142,7 +162,8 @@ local function makeCard(id, definition)
         body:SetAllPoints(frame)
         return { frame = frame, body = body, def = definition, headerHeight = 0 }
     end
-    hud:Tint(frame, theme.panel):SetAllPoints()
+    paint(hud:Tint(frame, theme.panel), theme.panelArt)
+    addEdge(frame)
     local header = CreateFrame("Button", nil, frame)
     header:SetPoint("TOPLEFT")
     header:SetPoint("TOPRIGHT")
@@ -673,8 +694,10 @@ local function setup()
     if state.collapsed == nil then state.collapsed = false end
     hud.defaultSide = config.side
     if state.side == "LEFT" or state.side == "RIGHT" then config.side = state.side end
+    -- Widgets hold on to config.theme, so the scheme is copied into it before anything is drawn.
+    for name, color in pairs(config.schemes[state.colorScheme] or {}) do theme[name] = color end
     sidebar = CreateFrame("Frame", "MuffinHudSidebar", UIParent)
-    hud:Tint(sidebar, theme.column):SetAllPoints()
+    paint(hud:Tint(sidebar, theme.column), theme.columnArt)
     rail = CreateFrame("Button", "MuffinHudRail", UIParent)
     rail:SetFrameLevel(sidebar:GetFrameLevel() + 1)
     hud:Tint(rail, { 0, 0, 0, 1 }):SetAllPoints()

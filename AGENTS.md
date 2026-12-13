@@ -11,7 +11,7 @@ MuffinHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 - Section headers carry no names; they are space for controls and information. A definition's `title` only names its settings group.
 - Clicking a Map, Objectives, Bags, or Chat header collapses or expands that section. The icon footer has no header or individual toggle.
 - Dragging the Objectives, Bags, or Chat header moves the boundary between the nearest open section above it and the nearest open section at or below it, so collapsed headers in between move along and collapsed headers can be dragged too. Once a section being pushed into reaches its minimum, the next open section along gives up space, and with none left the headers move into any free space above the footer. The map's minimum is `widgets.minimap.minHeight`. Dragging the footer's corner grip changes the sidebar width.
-- Aim for a consistent dark style with compact, readable text. ForeverChat inspired the tab split. MuffinHud owns the layout and artwork treatment.
+- Aim for a consistent dark style with compact, readable text. Color schemes live in `config.schemes` and are copied over `config.theme` at load, so widgets take colors from that table when they build their frames. ForeverChat inspired the tab split. MuffinHud owns the layout and artwork treatment.
 - The scope currently omits XP, reputation, coordinates, gold, minimap addon buttons, and custom controller or keyboard mappings. Keep the third-party addon checks and optional dependencies out of the manifest and widgets. The user's setup assumes MuffinHud owns the relevant HUD areas.
 
 ## Code and ownership
