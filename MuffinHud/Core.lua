@@ -691,6 +691,25 @@ local function toggleSidebar()
     hud:Layout()
 end
 
+-- The loaded sections, top to bottom.
+function hud:Sections()
+    local list = {}
+    for _, id in ipairs(order) do list[#list + 1] = cards[id] end
+    return list
+end
+
+function hud:Section(id)
+    return cards[id]
+end
+
+function hud:ToggleSidebar()
+    toggleSidebar()
+end
+
+function hud:IsSidebarHidden()
+    return state.collapsed
+end
+
 local function setup()
     MuffinHudState = type(MuffinHudState) == "table" and MuffinHudState or {}
     state = MuffinHudState

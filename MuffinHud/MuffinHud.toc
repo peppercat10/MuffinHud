@@ -10,6 +10,7 @@ Config.lua
 Core.lua
 Settings.lua
 Settings.xml
+Focus.lua
 Widgets\Minimap.lua
 Widgets\Objectives.lua
 Widgets\Guide.lua

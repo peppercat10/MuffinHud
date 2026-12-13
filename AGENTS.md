@@ -12,7 +12,7 @@ MuffinHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 - Clicking a Map, Objectives, Bags, or Chat header collapses or expands that section. The icon footer has no header or individual toggle.
 - Dragging the Objectives, Bags, or Chat header moves the boundary between the nearest open section above it and the nearest open section at or below it, so collapsed headers in between move along and collapsed headers can be dragged too. Once a section being pushed into reaches its minimum, the next open section along gives up space, and with none left the headers move into any free space above the footer. The map's minimum is `widgets.minimap.minHeight`. Dragging the footer's corner grip changes the sidebar width.
 - Aim for a consistent dark style with compact, readable text. Color schemes live in `config.schemes` and are copied over `config.theme` at load, so widgets take colors from that table when they build their frames. ForeverChat inspired the tab split. MuffinHud owns the layout and artwork treatment.
-- The scope currently omits XP, reputation, coordinates, gold, minimap addon buttons, and custom controller or keyboard mappings. RestedXP (`RXPGuides`) is the one optional dependency, used by the RestedXP section (`Widgets/Guide.lua`, id `guide`). Keep other third-party addon checks and dependencies out of the manifest and widgets. The user's setup assumes MuffinHud owns the relevant HUD areas.
+- The scope currently omits XP, reputation, coordinates, gold, minimap addon buttons, and custom keyboard mappings. Controller access goes through `Focus.lua`, not bindings of our own. RestedXP (`RXPGuides`) is the one optional dependency, used by the RestedXP section (`Widgets/Guide.lua`, id `guide`). Keep other third-party addon checks and dependencies out of the manifest and widgets. The user's setup assumes MuffinHud owns the relevant HUD areas.
 
 ## Code and ownership
 
@@ -28,6 +28,17 @@ MuffinHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 | Bags | MuffinHud renders its own grid over real inventory slots. Square slots are sized to give seven columns at the default width unless the player sets a slot size from 20 to 64, and a wider sidebar fits more columns. The grid stays anchored to the top corner on the screen edge side. The viewport starts at three rows, can be resized, and scrolls by row. The header shows occupied slots over total capacity at the end facing the game, including while the section is collapsed, with Sort at the screen edge end while open. The used number is green, yellow from 33% full, orange from 66%, and red when no slot is free. The grid appears when the section is expanded, and stock bag shortcuts such as **B** collapse or expand the section instead of opening Blizzard's bags, and show a hidden sidebar. |
 | Chat | MuffinHud renders General, Whispers, Guild, and Trade/LFG tabs. It hooks native chat output, deduplicates messages delivered to multiple frames, and keeps WoW's edit box for typing, sending, and slash commands. See Chat details below. Preserve link handling and guards for restricted API values. |
 | Footer | MuffinHud draws a single row of clickable icons on the sidebar background. The row spans the column, sits flush with the bottom of the screen, and keeps the resize grip in the corner facing the game world. It uses Blizzard's existing icon artwork and routes clicks to the game's menu actions. The stock micro menu stays hidden during normal gameplay. Leave a custom icon set for a later design discussion. |
+
+## Controller focus
+
+- `/togglemuffinhud` opens and focuses the column, or releases and hides it when it already has focus. Without Blizzard's Gamepad UI it only shows or hides it. `Focus.lua` creates an account macro named MuffinHud for it.
+- Focus is our own handler. While focused, the D-pad and face buttons are priority override bindings. PAD1 and PAD3 left and right click the selection through a secure proxy (swapped on items with `muffinConfirm = "RightButton"`, as bag slots are). Bindings cannot change in combat, so focus is released as combat starts, and also when a Blizzard window takes the controller.
+- Two levels: headers (with their header buttons, and the footer icons), and the inside of one section. On a header PAD1 enters the section and PAD3 collapses or expands it. Inside, movement wraps and stays in the section, and PAD2 returns to the header; on the header level PAD2 releases. A button that acts and then rebinds a face button must register `AnyUp`.
+- Do not list addon frames with `GamepadMode.FrameControlsManager` or call into `SmartNavigation`. That was tried and raised "MuffinHud has been blocked" (`SetPreferredGamepadInteractTarget`). Reading `isUIFocused` is all we use.
+- Stock bag buttons and the radial menu call `ToggleBackpack_Combined` and its siblings, not the key commands, so `Widgets/Bags.lua` post-hooks them and calls `hud:FocusSection("bags")`.
+- Vendor, mail, bank, auction and trade windows open the Bags section and restore it on close (`followWindow` in `Widgets/Bags.lua`). They do not take controller focus.
+- Both levels are read as rows. A new scrolling list needs `muffinReveal(distance)` on its view, and mouse-only controls set `muffinNoFocus`.
+- Not yet confirmed on the client.
 
 ## Inventory details
 

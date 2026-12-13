@@ -86,6 +86,8 @@ local function makeResizeButton(parent)
     button.icon:SetPoint("CENTER")
     button.icon:SetSize(16, 16)
     button:SetSize(gripSize, gripSize)
+    -- Dragging needs a mouse, so controller focus passes it by.
+    button.muffinNoFocus = true
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.12)
     -- The game's own drag starts late, so resizing begins as soon as the button goes down.

@@ -147,6 +147,10 @@ local function create(card)
         card.offset = card.offset - delta * 40
         place(card)
     end)
+    view.muffinReveal = function(distance)
+        card.offset = card.offset + distance
+        place(card)
+    end
     card.view = view
     card.empty = hud:Label(card.body, "", true)
     card.empty:SetPoint("TOPLEFT", 9, -8)

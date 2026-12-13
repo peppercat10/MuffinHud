@@ -1,0 +1,369 @@
+local _, hud = ...
+
+-- /ToggleMuffinHud, the macro that runs it, and controller focus for the column. With Blizzard's
+-- Gamepad UI on, the D-pad and face buttons are borrowed as override bindings while the column has
+-- focus. The column is never handed to Blizzard's own focus code, which gets blocked once an addon
+-- frame is in it. With Gamepad UI off the command shows or hides the column.
+local macroName, macroIcon, macroBody = "MuffinHud", "INV_Drink_08", "/ToggleMuffinHud"
+
+local focused, current, highlight, proxy, keys, windowsHadFocus, holding
+-- The section being moved around in, or nil while moving between headers.
+local inside
+
+local function column()
+    return MuffinHudSidebar
+end
+
+local function gamepadEnabled()
+    return InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled()
+end
+
+-- Whether one of Blizzard's own windows holds the controller. Only read.
+local function windowFocused()
+    local windows = GamepadMode and GamepadMode.FrameControlsManager
+    return windows and windows.isUIFocused and true or false
+end
+
+local function navigable(frame)
+    if frame.muffinNoFocus then return false end
+    return frame:IsObjectType("Button") or frame:IsObjectType("EditBox")
+        or (frame:HasScript("OnMouseUp") and frame:GetScript("OnMouseUp") ~= nil)
+        or (frame:HasScript("OnMouseDown") and frame:GetScript("OnMouseDown") ~= nil)
+end
+
+local function item(frame)
+    local left, bottom, width, height = frame:GetScaledRect()
+    if left and width > 0 and height > 0 then
+        return { frame = frame, x = left + width / 2, y = bottom + height / 2, height = height }
+    end
+end
+
+local function collect(frame, items)
+    for _, child in ipairs({ frame:GetChildren() }) do
+        if not child:IsForbidden() and child:IsVisible() then
+            if navigable(child) then items[#items + 1] = item(child) end
+            -- The map's own pins and buttons are left out.
+            if child ~= Minimap then collect(child, items) end
+        end
+    end
+end
+
+local function byX(a, b) return a.x < b.x end
+
+-- A section's contents as rows, top to bottom.
+local function bodyRows(card)
+    local rows = {}
+    if not card.body:IsVisible() then return rows end
+    local items, row = {}, nil
+    collect(card.body, items)
+    table.sort(items, function(a, b) return a.y > b.y end)
+    for _, entry in ipairs(items) do
+        if not row or row.y - entry.y > math.min(row.height, entry.height) / 2 then
+            row = { y = entry.y, height = entry.height }
+            rows[#rows + 1] = row
+        end
+        row[#row + 1] = entry
+    end
+    for _, filled in ipairs(rows) do table.sort(filled, byX) end
+    return rows
+end
+
+-- The top level: each section's header with its buttons. The footer has no header, so its icons are
+-- on this level themselves.
+local function headerRows()
+    local rows = {}
+    for _, card in ipairs(hud:Sections()) do
+        if not card.header then
+            for _, row in ipairs(bodyRows(card)) do rows[#rows + 1] = row end
+        elseif card.header:IsVisible() then
+            local row = { item(card.header), header = card.header }
+            collect(card.header, row)
+            table.sort(row, byX)
+            rows[#rows + 1] = row
+        end
+    end
+    return rows
+end
+
+-- The section whose header this is.
+local function sectionOf(button)
+    for _, card in ipairs(hud:Sections()) do
+        if button and card.header == button then return card end
+    end
+end
+
+local function find(rows, button)
+    for r, row in ipairs(rows) do
+        for i, entry in ipairs(row) do
+            if entry.frame == button then return r, i end
+        end
+    end
+end
+
+-- A header row is always entered on the header itself, and left downward to the first item. Between
+-- other rows the nearest column is kept.
+local function pick(row, from, fromHeader)
+    if not row then return end
+    if row.header then return row.header end
+    if fromHeader or not from then return row[1].frame end
+    local best
+    for _, entry in ipairs(row) do
+        if not best or math.abs(entry.x - from.x) < math.abs(best.x - from.x) then best = entry end
+    end
+    return best.frame
+end
+
+-- Scrolls a list so the selected item is in view. Lists provide muffinReveal(distance down).
+local function reveal(button)
+    local view = button:GetParent()
+    while view and not view.muffinReveal do view = view:GetParent() end
+    if not view then return end
+    local _, bottom, _, height = button:GetScaledRect()
+    local _, viewBottom, _, viewHeight = view:GetScaledRect()
+    if not (bottom and viewBottom) then return end
+    local above, below = bottom + height - (viewBottom + viewHeight), viewBottom - bottom
+    local distance = above > 0.5 and -above or below > 0.5 and below
+    if distance then view.muffinReveal(distance / view:GetEffectiveScale()) end
+end
+
+-- The bottom face button is the item's main action and the left one the other. That is a left and a
+-- right click, unless the item sets muffinConfirm to "RightButton". While the cursor holds something,
+-- confirm is a left click again, to put it down.
+local function bindClicks(button)
+    holding = CursorHasItem()
+    -- On a section header, confirm goes into the section and the other button collapses it.
+    if sectionOf(button) then
+        SetOverrideBindingClick(highlight, true, "PAD1", "MuffinHudPadEnter")
+        SetOverrideBindingClick(highlight, true, "PAD3", "MuffinHudPadConfirm", "LeftButton")
+        return
+    end
+    local main = not holding and button and button.muffinConfirm or "LeftButton"
+    SetOverrideBindingClick(highlight, true, "PAD1", "MuffinHudPadConfirm", main)
+    SetOverrideBindingClick(highlight, true, "PAD3", "MuffinHudPadConfirm",
+        main == "LeftButton" and "RightButton" or "LeftButton")
+end
+
+-- Runs a hover script, so tooltips follow the selection as they follow the mouse.
+local function hover(button, script)
+    local handler = button and button:HasScript(script) and button:GetScript(script)
+    if handler then handler(button) end
+end
+
+local function select(button)
+    if current ~= button then hover(current, "OnLeave") end
+    current = button
+    reveal(button)
+    -- The confirm buttons click whatever is selected.
+    proxy:SetAttribute("clickbutton", button.Click and button or nil)
+    highlight:ClearAllPoints()
+    highlight:SetAllPoints(button)
+    bindClicks(button)
+    hover(button, "OnEnter")
+end
+
+-- Lands on the first item of the level being moved around in.
+local function selectFirst()
+    if inside then
+        local first = pick(bodyRows(inside)[1])
+        if first then
+            select(first)
+            return
+        end
+        -- Nothing left in the section, or it was collapsed: back to its header.
+        local header = inside.header
+        inside = nil
+        if header:IsVisible() then
+            select(header)
+            return
+        end
+    end
+    local first = pick(headerRows()[1])
+    if first then select(first) end
+end
+
+-- Between headers, movement stops at the ends. Inside a section it wraps around and stays there.
+local function move(direction)
+    if InCombatLockdown() then return end
+    local rows = inside and bodyRows(inside) or headerRows()
+    local r, i = find(rows, current)
+    if not r then
+        selectFirst()
+        return
+    end
+    local row, entry, target = rows[r], rows[r][i], nil
+    if direction == "LEFT" or direction == "RIGHT" then
+        local column = i + (direction == "LEFT" and -1 or 1)
+        if inside then column = (column - 1) % #row + 1 end
+        target = row[column] and row[column].frame
+    else
+        local line = r + (direction == "UP" and -1 or 1)
+        if inside then line = (line - 1) % #rows + 1 end
+        target = pick(rows[line], entry, row.header ~= nil)
+    end
+    if target then select(target) end
+end
+
+-- Goes from the selected header into its section, opening it first if it is collapsed.
+local function enter()
+    if InCombatLockdown() then return end
+    local card = sectionOf(current)
+    if not card then return end
+    if not card.body:IsVisible() then card.header:Click() end
+    local first = pick(bodyRows(card)[1])
+    if first then
+        inside = card
+        select(first)
+    end
+end
+
+-- Gives the controller back. Bindings cannot change in combat, so this must run before it starts.
+local function release()
+    if not focused or InCombatLockdown() then return end
+    focused = false
+    ClearOverrideBindings(highlight)
+    highlight:Hide()
+    hover(current, "OnLeave")
+    proxy:SetAttribute("clickbutton", nil)
+    current, inside = nil, nil
+end
+
+-- The back button steps out of a section, and from the headers returns to the game with the column
+-- still on screen.
+local function back()
+    if not inside then
+        release()
+    elseif not InCombatLockdown() then
+        local header = inside.header
+        inside = nil
+        if header:IsVisible() then select(header) else selectFirst() end
+    end
+end
+
+local function key(name, pad, onClick, clicks)
+    local button = CreateFrame("Button", name, UIParent)
+    button:RegisterForClicks(clicks or "AnyDown")
+    button:SetScript("OnClick", onClick)
+    return { pad = pad, name = name }
+end
+
+local function build()
+    if highlight then return end
+    highlight = CreateFrame("Frame", nil, UIParent)
+    highlight:SetFrameStrata("TOOLTIP")
+    highlight:Hide()
+    local accent = hud.config.theme.accent
+    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
+        { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+        local line = highlight:CreateTexture(nil, "OVERLAY")
+        line:SetColorTexture(accent[1], accent[2], accent[3], 1)
+        line:SetPoint(edge[1])
+        line:SetPoint(edge[2])
+        line:SetSize(2, 2)
+    end
+    -- Only runs while the column has focus.
+    highlight:SetScript("OnUpdate", function()
+        local window = windowFocused()
+        -- A window that takes the controller, say from the footer, gets the buttons back.
+        if (window and not windowsHadFocus) or not gamepadEnabled() then
+            release()
+            return
+        end
+        windowsHadFocus = window
+        if CursorHasItem() ~= holding and not InCombatLockdown() then bindClicks(current) end
+        if not (current and current:IsVisible()) and not InCombatLockdown() then selectFirst() end
+    end)
+
+    -- A secure button, so that using items and opening menus is not blocked as an addon's doing.
+    proxy = CreateFrame("Button", "MuffinHudPadConfirm", UIParent, "SecureActionButtonTemplate")
+    proxy:RegisterForClicks("AnyUp")
+    proxy:SetAttribute("type", "click")
+    proxy:SetAttribute("useOnKeyDown", false)
+
+    keys = {
+        key("MuffinHudPadUp", "PADDUP", function() move("UP") end),
+        key("MuffinHudPadDown", "PADDDOWN", function() move("DOWN") end),
+        key("MuffinHudPadLeft", "PADDLEFT", function() move("LEFT") end),
+        key("MuffinHudPadRight", "PADDRIGHT", function() move("RIGHT") end),
+        key("MuffinHudPadBack", "PAD2", back),
+    }
+    -- Bound only while a header is selected. It acts on release: entering rebinds the button, and
+    -- acting on press would hand the release on to the first item and click it.
+    key("MuffinHudPadEnter", "PAD1", enter, "AnyUp")
+    -- Hidden by the rail or /muffinhud while focused.
+    column():HookScript("OnHide", release)
+end
+
+local function focus()
+    build()
+    focused = true
+    windowsHadFocus = windowFocused()
+    for _, bound in ipairs(keys) do
+        SetOverrideBindingClick(highlight, true, bound.pad, bound.name)
+    end
+    bindClicks()
+    highlight:Show()
+    selectFirst()
+end
+
+local function toggle()
+    if not (hud.state and column()) then return end
+    if not gamepadEnabled() then
+        hud:ToggleSidebar()
+        return
+    end
+    if InCombatLockdown() then
+        UIErrorsFrame:AddMessage("MuffinHud cannot take controller focus in combat.", 1, 0.3, 0.3)
+        -- Opening it still works. The column appears when combat ends.
+        if hud:IsSidebarHidden() then hud:ToggleSidebar() end
+        return
+    end
+    if focused then
+        release()
+        hud:ToggleSidebar()
+        return
+    end
+    if hud:IsSidebarHidden() then hud:ToggleSidebar() end
+    focus()
+end
+
+-- A game button for a section, such as Bags on the wheel: opens it with the controller inside, and
+-- pressed again from inside closes it. False where there is no controller focus to give.
+function hud:FocusSection(id)
+    local card = self:Section(id)
+    if not (card and gamepadEnabled()) or InCombatLockdown() then return false end
+    if focused and inside == card then
+        release()
+        self:ToggleWidget(id)
+        return true
+    end
+    if not self:IsVisible(id) then self:OpenWidget(id) end
+    if not focused then focus() end
+    inside = nil
+    select(card.header)
+    enter()
+    return true
+end
+
+SLASH_TOGGLEMUFFINHUD1 = "/togglemuffinhud"
+SlashCmdList.TOGGLEMUFFINHUD = toggle
+
+-- Makes the macro for the player to drag onto a button. An existing one is left as the player has it.
+local function createMacro()
+    if not (CreateMacro and GetMacroIndexByName) or GetMacroIndexByName(macroName) ~= 0 then return end
+    if GetNumMacros() >= (MAX_ACCOUNT_MACROS or 120) then return end
+    CreateMacro(macroName, macroIcon, macroBody)
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+-- Sent just before combat rules take effect: the last moment to give the controller back.
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:SetScript("OnEvent", function(self, event)
+    if event == "PLAYER_ENTERING_WORLD" then
+        self:UnregisterEvent(event)
+        -- A short wait, so the saved macros have arrived and a second copy is not made.
+        C_Timer.After(2, function() hud:OutOfCombat("macro", createMacro) end)
+    else
+        release()
+    end
+end)

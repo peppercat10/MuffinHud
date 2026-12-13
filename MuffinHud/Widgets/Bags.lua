@@ -19,13 +19,52 @@ local interactionPanels = {
     TRADE_SHOW = "trade", TRADE_CLOSED = true,
 }
 
+-- Opens the section for a vendor, mailbox and the like, and afterwards puts things back as they were.
+-- A section the player already had open, or has closed since, is left alone.
+local openedFor
+local function followWindow(open)
+    if open then
+        if hud:IsVisible("bags") then return end
+        openedFor = { sidebarHidden = hud:IsSidebarHidden(), sectionOpen = not hud.state.widgets.bags }
+        hud:OpenWidget("bags")
+    elseif openedFor then
+        local before = openedFor
+        openedFor = nil
+        if not hud:IsVisible("bags") then return end
+        -- Opening showed the sidebar; a section that was collapsed goes back to collapsed.
+        if not before.sectionOpen then hud:ToggleWidget("bags") end
+        if before.sidebarHidden then hud:ToggleSidebar() end
+    end
+end
+
+local function toggleSection()
+    -- A hidden sidebar or a collapsed section opens. An open section collapses.
+    if hud:IsVisible("bags") then hud:ToggleWidget("bags") else hud:OpenWidget("bags") end
+end
+
+-- The stock bag buttons and the Bags entry on the controller's wheel call these rather than the key
+-- commands. The game's own bags stay hidden, so the section answers instead.
+local function watchBagToggles()
+    local pending
+    local function pressed()
+        -- One press can go through several of these.
+        if pending then return end
+        pending = true
+        -- A frame later, so the wheel has closed and given up the controller.
+        C_Timer.After(0, function()
+            pending = false
+            if not hud:FocusSection("bags") then toggleSection() end
+        end)
+    end
+    for _, name in ipairs({ "ToggleAllBags", "ToggleBackpack", "ToggleBackpack_Combined", "ToggleBag" }) do
+        if type(_G[name]) == "function" then hooksecurefunc(name, pressed) end
+    end
+end
+
 local function overrideBagBindings()
     -- Override the stock bag commands for this session without changing saved bindings.
     local sink = CreateFrame("Button", "MuffinHudBagBindingSink", UIParent)
-    sink:SetScript("OnClick", function()
-        -- A hidden sidebar or a collapsed section opens. An open section collapses.
-        if hud:IsVisible("bags") then hud:ToggleWidget("bags") else hud:OpenWidget("bags") end
-    end)
+    sink:SetScript("OnClick", toggleSection)
     local function refresh()
         hud:OutOfCombat("bagBindings", function()
             ClearOverrideBindings(sink)
@@ -99,6 +138,8 @@ end
 local function makeSlot(card, bag, slot)
     local button = CreateFrame("Button", nil, card.canvas, "SecureActionButtonTemplate")
     button.card, button.bag, button.slot = card, bag, slot
+    -- On a controller the confirm button uses the item, and the other face button picks it up.
+    button.muffinConfirm = "RightButton"
     button:RegisterForClicks("AnyUp")
     button:RegisterForDrag("LeftButton")
     button:SetAttribute("useOnKeyDown", false)
@@ -330,6 +371,12 @@ local function create(card)
     scroll:SetScript("OnMouseWheel", function(self, delta)
         if card.step then setScroll(card, self:GetVerticalScroll() - delta * card.step) end
     end)
+    scroll.muffinReveal = function(distance)
+        if not card.step then return end
+        -- Whole rows, as with the mouse wheel.
+        local rows = (scroll:GetVerticalScroll() + distance) / card.step
+        setScroll(card, (distance > 0 and math.ceil(rows - 0.01) or math.floor(rows + 0.01)) * card.step)
+    end
     card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
     createSortButton(card)
     card.capacity = hud:Label(card.header, "", true)
@@ -348,6 +395,7 @@ local function create(card)
 
     hideNativeBags()
     overrideBagBindings()
+    watchBagToggles()
     local events = CreateFrame("Frame")
     for _, event in ipairs({
         "PLAYER_ENTERING_WORLD", "BAG_CONTAINER_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
@@ -360,6 +408,7 @@ local function create(card)
         local context = interactionPanels[event]
         if context then
             card.context = context ~= true and context or nil
+            followWindow(card.context ~= nil)
             hud:OutOfCombat("bagItemActions", function()
                 for _, slots in pairs(card.slots) do
                     for _, button in ipairs(slots) do updateAction(button) end

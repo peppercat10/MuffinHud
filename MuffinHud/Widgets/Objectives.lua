@@ -184,6 +184,8 @@ local function create(card)
         setScroll(self, self:GetVerticalScroll() - delta * 40)
     end)
 
+    scroll.muffinReveal = function(distance) setScroll(scroll, scroll:GetVerticalScroll() + distance) end
+
     card.scroll, card.canvas, card.rows = scroll, canvas, {}
     card.accent = CreateColor(unpack(theme.accent))
     card.empty = hud:Label(card.body, "", true)
