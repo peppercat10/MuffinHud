@@ -4,6 +4,7 @@
 ## Version: 0.1.19
 ## IconTexture: Interface\Icons\INV_Drink_08
 ## SavedVariablesPerCharacter: MuffinHudState
+## OptionalDeps: RXPGuides
 
 Config.lua
 Core.lua
@@ -11,6 +12,7 @@ Settings.lua
 Settings.xml
 Widgets\Minimap.lua
 Widgets\Objectives.lua
+Widgets\Guide.lua
 Widgets\Bags.lua
 Widgets\Chat.lua
 Widgets\MicroMenu.lua

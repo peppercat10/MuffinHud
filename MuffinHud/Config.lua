@@ -10,10 +10,11 @@ hud.config = {
     margin = 4, -- Dark border on the column's left and top.
     headerHeight = 24,
     fontSize = 12,
-    order = { "minimap", "objectives", "bags", "chat", "menu" },
+    order = { "minimap", "objectives", "guide", "bags", "chat", "menu" },
     widgets = {
         minimap = { localTime = true, minHeight = 140 },
         objectives = { height = 156, minHeight = 88 },
+        guide = { height = 220, minHeight = 60 }, -- Only with RestedXP installed.
         chat = { height = 150, minHeight = 74, fill = true, history = 350 },
         menu = { height = 34, minHeight = 26 },
     },
