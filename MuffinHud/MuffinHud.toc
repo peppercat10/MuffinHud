@@ -1,12 +1,13 @@
 ## Interface: 16001
-## Title: PepperHud
+## Title: MuffinHud
 ## Notes: A widescreen sidebar for WoW Forever.
 ## Version: 0.1.19
 ## IconTexture: Interface\Icons\INV_Drink_08
-## SavedVariablesPerCharacter: PepperHudState
+## SavedVariablesPerCharacter: MuffinHudState
 
 Config.lua
 Core.lua
+Settings.lua
 Widgets\Minimap.lua
 Widgets\Objectives.lua
 Widgets\Bags.lua

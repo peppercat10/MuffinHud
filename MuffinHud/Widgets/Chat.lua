@@ -94,13 +94,13 @@ end
 
 -- Keeps the game's edit box over the widget's input row. The game re-anchors it, so this runs again after that.
 local function dockEditBox(card, box)
-    if box.pepperDocking then return end
-    box.pepperDocking = true
+    if box.muffinDocking then return end
+    box.muffinDocking = true
     box:ClearAllPoints()
     box:SetPoint("BOTTOMLEFT", card.body, "BOTTOMLEFT", 5, 1)
     box:SetPoint("BOTTOMRIGHT", card.body, "BOTTOMRIGHT", -5, 1)
     box:SetHeight(inputInset - 2)
-    box.pepperDocking = false
+    box.muffinDocking = false
 end
 
 local function skinEditBox(box)

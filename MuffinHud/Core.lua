@@ -9,7 +9,7 @@ local pending = {}
 local events = CreateFrame("Frame")
 
 function hud:Register(id, definition)
-    assert(not registry[id], "Duplicate PepperHud widget: " .. id)
+    assert(not registry[id], "Duplicate MuffinHud widget: " .. id)
     registry[id] = definition
 end
 
@@ -438,17 +438,17 @@ local function toggleSidebar()
 end
 
 local function setup()
-    PepperHudState = type(PepperHudState) == "table" and PepperHudState or {}
-    state = PepperHudState
+    MuffinHudState = type(MuffinHudState) == "table" and MuffinHudState or {}
+    state = MuffinHudState
     state.widgets = type(state.widgets) == "table" and state.widgets or {}
     state.resizeOffsets = type(state.resizeOffsets) == "table" and state.resizeOffsets or {}
     if type(state.sidebarReferenceWidth) ~= "number" then
         state.sidebarReferenceWidth = type(state.sidebarWidth) == "number" and state.sidebarWidth or nil
     end
     if state.collapsed == nil then state.collapsed = false end
-    sidebar = CreateFrame("Frame", "PepperHudSidebar", UIParent)
+    sidebar = CreateFrame("Frame", "MuffinHudSidebar", UIParent)
     hud:Tint(sidebar, theme.column):SetAllPoints()
-    rail = CreateFrame("Button", "PepperHudRail", UIParent)
+    rail = CreateFrame("Button", "MuffinHudRail", UIParent)
     rail:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
     rail:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT")
     rail:SetFrameLevel(sidebar:GetFrameLevel() + 1)
@@ -493,8 +493,8 @@ local function setup()
     if EditModeManagerFrame and EditModeManagerFrame.ApplyLayouts then
         hooksecurefunc(EditModeManagerFrame, "ApplyLayouts", function() hud:RequestLayout() end)
     end
-    SLASH_PEPPERHUD1 = "/pepperhud"
-    SlashCmdList.PEPPERHUD = toggleSidebar
+    SLASH_MUFFINHUD1 = "/muffinhud"
+    SlashCmdList.MUFFINHUD = toggleSidebar
 end
 
 events:RegisterEvent("PLAYER_LOGIN")

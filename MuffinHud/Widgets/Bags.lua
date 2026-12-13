@@ -17,7 +17,7 @@ local interactionPanels = {
 
 local function overrideBagBindings(host)
     -- Override the stock bag commands for this session without changing saved bindings.
-    local sink = CreateFrame("Button", "PepperHudBagBindingSink", host)
+    local sink = CreateFrame("Button", "MuffinHudBagBindingSink", host)
     local function refresh()
         hud:OutOfCombat("bagBindings", function()
             ClearOverrideBindings(sink)
