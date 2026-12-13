@@ -5,7 +5,7 @@ local squareMask = "Interface\\ChatFrame\\ChatFrameBackground"
 local function createClock(card, options)
     local clock = hud:Label(card.header, "")
     card.clock = clock
-    clock:SetPoint("RIGHT", card.toggle, "LEFT", -3, 0)
+    clock:SetPoint("RIGHT", card.header, "RIGHT", -hud.config.inset, 0)
     clock:SetTextColor(unpack(theme.accent))
     local function updateClock()
         if options.localTime then

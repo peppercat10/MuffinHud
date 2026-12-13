@@ -1,5 +1,6 @@
 local _, hud = ...
 local theme = hud.config.theme
+local tabsInset, inputInset, lineSpacing = 26, 24, 2
 local isSecret = issecretvalue or function() return false end
 local tabs = {
     { key = "general", name = "General" },
@@ -57,12 +58,12 @@ end
 local function makeLineView(card, tab, index, options)
     local template = hyperlinkTemplate()
     local messages = CreateFrame("ScrollingMessageFrame", nil, card.body, template)
-    messages:SetPoint("TOPLEFT", 8, -26)
-    messages:SetPoint("BOTTOMRIGHT", -8, 24)
+    messages:SetPoint("TOPLEFT", 8, -tabsInset)
+    messages:SetPoint("BOTTOMRIGHT", -8, inputInset)
     hud:UseBodyFont(messages, options.fontSize)
     messages:SetJustifyH("LEFT")
     messages:SetIndentedWordWrap(true)
-    messages:SetSpacing(2)
+    messages:SetSpacing(lineSpacing)
     messages:SetMaxLines(options.history)
     messages:SetFading(false)
     messages:SetHyperlinksEnabled(true)
@@ -216,4 +217,11 @@ local function layout(card, visible)
     end
 end
 
-hud:Register("chat", { title = "Chat", create = create, layout = layout })
+hud:Register("chat", {
+    title = "Chat",
+    minBodyHeight = function(_, options)
+        return tabsInset + inputInset + 3 * ((options.fontSize or hud.config.fontSize) + lineSpacing)
+    end,
+    create = create,
+    layout = layout,
+})

@@ -4,7 +4,7 @@ hud.config = {
     side = "LEFT",
     widthFraction = 0.10,
     minWidth = 270,
-    railWidth = 9,
+    railWidth = 1, -- Screen pixels.
     gap = 6,
     inset = 8,
     headerHeight = 24,
@@ -12,7 +12,7 @@ hud.config = {
     order = { "minimap", "objectives", "bags", "chat", "menu" },
     widgets = {
         minimap = { localTime = true },
-        objectives = { height = 132, minHeight = 64 },
+        objectives = { height = 156, minHeight = 88 },
         chat = { height = 150, minHeight = 74, fill = true, history = 350 },
         menu = { height = 34, minHeight = 26 },
     },

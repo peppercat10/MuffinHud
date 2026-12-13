@@ -77,24 +77,54 @@ local function makeButton(parent, source, entry)
     return button
 end
 
+local function makeResizeButton(parent)
+    local button = CreateFrame("Button", nil, parent)
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    button.icon:SetVertexColor(unpack(hud.config.theme.accent))
+    button.icon:SetPoint("CENTER")
+    button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+    button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.12)
+    button:RegisterForDrag("LeftButton")
+    button:SetScript("OnMouseDown", function(self, mouseButton)
+        if mouseButton == "LeftButton" then self.resizeCursorX = GetCursorPosition() end
+    end)
+    button:SetScript("OnDragStart", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        hud:StartSidebarWidthResize(self.resizeCursorX)
+    end)
+    button:SetScript("OnDragStop", function() hud:StopSidebarWidthResize(true) end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Drag to resize the sidebar")
+    end)
+    local function hideTooltip(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    button:SetScript("OnLeave", hideTooltip)
+    button:SetScript("OnHide", hideTooltip)
+    return button
+end
+
 local function create(card)
+    card.resize = makeResizeButton(card.body)
     local menu = MicroMenu
-    if not menu then return end
-    card.menu, card.originalParent = menu, menu:GetParent()
-    card.hidden = CreateFrame("Frame", nil, UIParent)
-    card.hidden:Hide()
     card.buttons = {}
     for _, entry in ipairs(entries) do
         local source = _G[entry[1]]
         if source then card.buttons[#card.buttons + 1] = makeButton(card.body, source, entry) end
     end
     card.dividers = {}
-    for index = 1, #card.buttons - 1 do
+    for index = 1, #card.buttons do
         local divider = hud:Tint(card.body, hud.config.theme.border, "ARTWORK")
         divider:SetWidth(1)
         divider:Hide()
         card.dividers[index] = divider
     end
+    if not menu then return end
+    card.menu, card.originalParent = menu, menu:GetParent()
+    card.hidden = CreateFrame("Frame", nil, UIParent)
+    card.hidden:Hide()
     hud:WatchNativeParent(menu, card.hidden)
     if UpdateMicroButtons then
         hooksecurefunc("UpdateMicroButtons", function() hud:RequestLayout() end)
@@ -103,11 +133,13 @@ end
 
 local function layout(card, visible)
     local menu = card.menu
-    if not menu then return end
-    local parent = menu:GetParent()
-    local standard = parent == card.hidden or parent == card.originalParent
-        or parent == UIParent or parent == MicroMenuContainer
-    if standard and parent ~= card.hidden then menu:SetParent(card.hidden) end
+    local standard
+    if menu then
+        local parent = menu:GetParent()
+        standard = parent == card.hidden or parent == card.originalParent
+            or parent == UIParent or parent == MicroMenuContainer
+        if standard and parent ~= card.hidden then menu:SetParent(card.hidden) end
+    end
 
     local buttons = {}
     for _, button in ipairs(card.buttons) do
@@ -115,6 +147,8 @@ local function layout(card, visible)
         button:SetShown(shown)
         if shown then buttons[#buttons + 1] = button end
     end
+    card.resize:SetShown(visible)
+    if visible then buttons[#buttons + 1] = card.resize end
     local count = #buttons
     local width, height = card.body:GetSize()
     local gap = count > 0 and math.min(5, width / (2 * count)) or 0
@@ -138,12 +172,17 @@ local function layout(card, visible)
         button:ClearAllPoints()
         local center = -width / 2 + buttonWidth / 2 + (index - 1) * (buttonWidth + gap)
         button:SetPoint("CENTER", card.body, "CENTER", center, 0)
-        setIcon(button)
-        local textureSize = artworkHeight / button.iconHeight
-        button.icon:SetSize(textureSize, textureSize)
-        button.icon:SetPoint("CENTER", button, "CENTER",
-            (0.5 - button.iconCenterX) * textureSize, (button.iconCenterY - 0.5) * textureSize)
-        button.icon:SetAlpha(button.source:IsEnabled() and 1 or 0.45)
+        if button == card.resize then
+            local iconSize = math.min(buttonWidth, buttonHeight) * 0.8
+            button.icon:SetSize(iconSize, iconSize)
+        else
+            setIcon(button)
+            local textureSize = artworkHeight / button.iconHeight
+            button.icon:SetSize(textureSize, textureSize)
+            button.icon:SetPoint("CENTER", button, "CENTER",
+                (0.5 - button.iconCenterX) * textureSize, (button.iconCenterY - 0.5) * textureSize)
+            button.icon:SetAlpha(button.source:IsEnabled() and 1 or 0.45)
+        end
     end
 end
 

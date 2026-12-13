@@ -2,10 +2,27 @@ local _, hud = ...
 local theme = hud.config.theme
 local questLog = C_QuestLog
 local isSecret = issecretvalue or function() return false end
-local events = { "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_DATA_LOAD_RESULT" }
+local events = {
+    "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE",
+    "QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_DATA_LOAD_RESULT",
+}
 
 local function valueOfType(value, expected)
     if not isSecret(value) and type(value) == expected then return value end
+end
+
+local function questTitleColor(questID)
+    if questLog.GetQuestDifficultyLevel and GetQuestDifficultyColor then
+        local level = valueOfType(questLog.GetQuestDifficultyLevel(questID), "number")
+        local color = level and level > 0 and valueOfType(GetQuestDifficultyColor(level), "table")
+        if color then
+            local r = valueOfType(color.r, "number")
+            local g = valueOfType(color.g, "number")
+            local b = valueOfType(color.b, "number")
+            if r and g and b then return r, g, b, 1 end
+        end
+    end
+    return unpack(theme.text)
 end
 
 local function questDetails(questID, accent)
@@ -89,6 +106,7 @@ local function refresh(card)
             row.title:SetWidth(width - 10)
             row.details:SetWidth(width - 10)
             row.title:SetText(title)
+            row.title:SetTextColor(questTitleColor(questID))
             local details = questDetails(questID, card.accent)
             row.details:SetText(details)
             row.details:SetShown(details ~= "")
@@ -158,4 +176,12 @@ local function layout(card, visible)
     if visible and card.scroll then refresh(card) end
 end
 
-hud:Register("objectives", { title = "Objectives", create = create, layout = layout })
+hud:Register("objectives", {
+    title = "Objectives",
+    minBodyHeight = function(_, options)
+        -- Scroll insets (5), quest row padding (11), and title-to-objective gap (2).
+        return 18 + 2 * (options.fontSize or hud.config.fontSize)
+    end,
+    create = create,
+    layout = layout,
+})

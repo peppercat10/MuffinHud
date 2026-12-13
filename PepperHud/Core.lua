@@ -3,6 +3,7 @@ local config = hud.config
 local theme = config.theme
 local registry, cards, order = {}, {}, {}
 local sidebar, rail, state
+local resizeDrag, widthDrag
 local pendingLayout
 local pending = {}
 local events = CreateFrame("Frame")
@@ -87,11 +88,22 @@ local function makeCard(id, definition)
         return { frame = frame, body = body, def = definition, headerHeight = 0 }
     end
     hud:Tint(frame, theme.panel):SetAllPoints()
-    local header = CreateFrame("Frame", nil, frame)
+    local header = CreateFrame("Button", nil, frame)
     header:SetPoint("TOPLEFT")
     header:SetPoint("TOPRIGHT")
     header:SetHeight(config.headerHeight)
     hud:Tint(header, theme.header):SetAllPoints()
+    local hover = hud:Tint(header, theme.accent, "ARTWORK")
+    hover:SetAllPoints()
+    hover:SetAlpha(0.20)
+    hover:Hide()
+    header:SetScript("OnEnter", function() hover:Show() end)
+    header:SetScript("OnLeave", function() hover:Hide() end)
+    header:SetScript("OnHide", function() hover:Hide() end)
+    header:RegisterForClicks("LeftButtonUp")
+    header:SetScript("OnClick", function(self)
+        if not self.dragged then hud:ToggleWidget(id) end
+    end)
     local border = hud:Tint(header, theme.border, "BORDER")
     border:SetPoint("BOTTOMLEFT")
     border:SetPoint("BOTTOMRIGHT")
@@ -102,9 +114,6 @@ local function makeCard(id, definition)
     body:SetPoint("BOTTOMRIGHT")
     local card = { frame = frame, header = header, title = title, body = body, def = definition,
         headerHeight = config.headerHeight }
-    card.toggle = hud:Button(header, "-", function() hud:ToggleWidget(id) end)
-    card.toggle:SetPoint("RIGHT")
-    card.toggle:SetSize(28, config.headerHeight)
     return card
 end
 
@@ -113,16 +122,15 @@ local function getBodyHeights(available, bodyWidth)
     for _, id in ipairs(order) do
         local card = cards[id]
         local options = config.widgets[id] or {}
-        if card.def.headerless or card.def.reserve or not state.widgets[id] then
-            local fixedHeight = card.def.square and bodyWidth
-                or (card.def.bodyHeight and card.def.bodyHeight(bodyWidth))
-            local max = fixedHeight or options.height or 80
-            local min = fixedHeight or math.min(options.minHeight or max, max)
-            heights[id] = { max = max, min = min }
-            desired = desired + max
-            minimum = minimum + min
-            if options.fill then filler = id end
-        end
+        local fixedHeight = card.def.square and bodyWidth
+            or (card.def.bodyHeight and card.def.bodyHeight(bodyWidth))
+        local max = fixedHeight or options.height or 80
+        local contentMinimum = card.def.minBodyHeight and card.def.minBodyHeight(bodyWidth, options) or 0
+        local min = fixedHeight or math.min(math.max(options.minHeight or max, contentMinimum), max)
+        heights[id] = { max = max, min = min }
+        desired = desired + max
+        minimum = minimum + min
+        if options.fill then filler = id end
     end
     -- The fill widget (chat by default) gives up its flexible height first.
     if filler then
@@ -140,8 +148,216 @@ local function getBodyHeights(available, bodyWidth)
     return heights
 end
 
+local function redistributeCollapsedSpace(heights)
+    -- Start from the all-expanded layout so each transfer preserves other section sizes.
+    local remaining = 0
+    for _, id in ipairs(order) do
+        local definition = cards[id].def
+        if not definition.headerless then
+            if state.widgets[id] then
+                if not definition.reserve then
+                    remaining = remaining + heights[id]
+                    heights[id] = 0
+                end
+            elseif not definition.square then
+                heights[id] = heights[id] + remaining
+                remaining = 0
+            end
+        end
+    end
+    return remaining
+end
+
+local function applyResizeOffsets(heights, referenceBodyWidth, bodyWidth, resizeOffsets)
+    local remainingMinimum = 0
+    for _, id in ipairs(order) do
+        local card = cards[id]
+        local definition = card.def
+        local options = config.widgets[id] or {}
+        local minimum = definition.minBodyHeight and definition.minBodyHeight(referenceBodyWidth, options)
+            or options.minHeight or heights[id]
+        if definition.square then minimum = 1 end
+        if definition.headerless then minimum = heights[id] end
+        card.resizeMinimum = math.min(heights[id], minimum)
+        remainingMinimum = remainingMinimum + card.resizeMinimum
+    end
+
+    local total = 0
+    for _, id in ipairs(order) do total = total + heights[id] end
+    local defaultTop, top = 0, 0
+    for index, id in ipairs(order) do
+        local card = cards[id]
+        local nextID = order[index + 1]
+        local defaultBottom = defaultTop + heights[id]
+        remainingMinimum = remainingMinimum - card.resizeMinimum
+        local maximum = total - remainingMinimum
+        if card.def.square then maximum = math.min(maximum, top + math.max(referenceBodyWidth, bodyWidth)) end
+        local target = defaultBottom
+        local nextOffset = nextID and resizeOffsets[nextID]
+        if type(nextOffset) == "number" then target = target + nextOffset end
+        local bottom = math.max(top + card.resizeMinimum, math.min(target, maximum))
+        card.resizeOffset = top - defaultTop
+        heights[id] = bottom - top
+        defaultTop, top = defaultBottom, bottom
+    end
+
+    -- Narrowing the sidebar can reduce a square widget. Send that height to the fill widget.
+    local remaining = 0
+    for _, id in ipairs(order) do
+        local card = cards[id]
+        local options = config.widgets[id] or {}
+        card.resizeOffset = card.resizeOffset - remaining
+        if card.def.square then
+            local fit = math.min(heights[id], bodyWidth)
+            remaining = remaining + heights[id] - fit
+            heights[id] = fit
+        elseif options.fill then
+            heights[id] = heights[id] + remaining
+            remaining = 0
+        end
+        card.expandedHeight = heights[id]
+        card.referenceBodyWidth = referenceBodyWidth
+    end
+    return remaining
+end
+
+local function captureResizeOffsets()
+    local offsets = {}
+    for _, id in ipairs(order) do
+        if cards[id].resizeAbove then offsets[id] = cards[id].resizeOffset end
+    end
+    return offsets
+end
+
+local function widgetLeftInset()
+    return config.side == "RIGHT" and 0 or rail:GetWidth()
+end
+
+local function positionCard(card, y, height)
+    card.frame:ClearAllPoints()
+    card.frame:SetPoint("TOPLEFT", sidebar, "TOPLEFT", widgetLeftInset(), y)
+    card.frame:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -config.inset, y)
+    card.frame:SetHeight(height)
+end
+
+local function updateResize()
+    local drag = resizeDrag
+    local _, cursorY = GetCursorPosition()
+    local delta = math.max(drag.minimum, math.min(drag.maximum, (drag.cursorY - cursorY) / drag.scale))
+    if delta == drag.appliedDelta then return delta end
+    drag.appliedDelta = delta
+    local above, card = drag.above, cards[drag.id]
+    above.frame:SetHeight(drag.aboveHeight + delta)
+    positionCard(card, drag.headerY - delta, drag.cardHeight - delta)
+    if above.def.layout then above.def.layout(above, true) end
+    if card.def.layout then card.def.layout(card, true) end
+    return delta
+end
+
+local function stopResize(commit)
+    local drag = resizeDrag
+    if not drag then return end
+    local delta = commit and not InCombatLockdown() and updateResize()
+    resizeDrag = nil
+    sidebar:SetScript("OnUpdate", nil)
+    if delta and math.abs(delta) >= 1 then
+        state.resizeOffsets = captureResizeOffsets()
+        state.resizeOffsets[drag.id] = state.resizeOffsets[drag.id] + delta
+    end
+    if commit and (drag.appliedDelta ~= 0 or pendingLayout) then hud:Layout() end
+    return drag.appliedDelta ~= 0
+end
+
+local function resizeBounds(id)
+    local card = cards[id]
+    local aboveID = card.resizeAbove
+    if InCombatLockdown() or state.collapsed or state.widgets[id] or state.widgets[aboveID] then return end
+    local above = cards[aboveID]
+    local minimum = above.resizeMinimum - above.expandedHeight
+    local maximum = card.expandedHeight - card.resizeMinimum
+    if above.def.square then maximum = math.min(maximum, card.body:GetWidth() - above.expandedHeight) end
+    if maximum - minimum >= 1 then return minimum, maximum end
+end
+
+local function startResize(id)
+    if widthDrag then return end
+    local minimum, maximum = resizeBounds(id)
+    if not minimum then return end
+    local card = cards[id]
+    local above = cards[card.resizeAbove]
+    local _, cursorY = GetCursorPosition()
+    local _, _, _, _, headerY = card.frame:GetPoint(1)
+    resizeDrag = { id = id, above = above, minimum = minimum, maximum = maximum,
+        cursorY = card.header.resizeCursorY or cursorY, scale = sidebar:GetEffectiveScale(),
+        headerY = headerY, aboveHeight = above.frame:GetHeight(), cardHeight = card.frame:GetHeight(), appliedDelta = 0 }
+    sidebar:SetScript("OnUpdate", updateResize)
+    updateResize()
+end
+
+local function sidebarSpace()
+    local screenWidth, screenHeight = UIParent:GetSize()
+    local fixed = config.inset + config.gap * math.max(0, #order - 1)
+    for _, id in ipairs(order) do
+        fixed = fixed + cards[id].headerHeight
+    end
+    return screenWidth, math.max(0, screenHeight - fixed), widgetLeftInset() + config.inset
+end
+
+local function measureSidebar(width, available, horizontalInset)
+    local heights = getBodyHeights(available, math.max(0, width - horizontalInset))
+    for id, height in pairs(heights) do
+        if cards[id].def.square then width = math.min(width, height + horizontalInset) end
+    end
+    return width, heights
+end
+
+local function defaultSidebarWidth(screenWidth)
+    return math.min(math.max(config.minWidth, screenWidth * config.widthFraction), screenWidth * 0.45)
+end
+
+local function updateWidthResize()
+    local drag = widthDrag
+    local cursorX = GetCursorPosition()
+    local desired = drag.startWidth + drag.direction * (cursorX - drag.cursorX) / drag.scale
+    local width = math.max(drag.minimum, math.min(drag.maximum, desired))
+    if width == drag.width then return end
+    drag.width = width
+    hud:Layout()
+end
+
+function hud:StartSidebarWidthResize(cursorX)
+    if resizeDrag or widthDrag or state.collapsed or InCombatLockdown() then return end
+    local screenWidth = UIParent:GetWidth()
+    local maximum = screenWidth * 0.45
+    local width = sidebar:GetWidth()
+    widthDrag = { cursorX = cursorX or GetCursorPosition(), scale = sidebar:GetEffectiveScale(),
+        direction = config.side == "RIGHT" and -1 or 1, startWidth = width, width = width,
+        minimum = math.min(config.minWidth, maximum, width), maximum = maximum,
+        referenceWidth = state.sidebarReferenceWidth or defaultSidebarWidth(screenWidth),
+        offsets = captureResizeOffsets() }
+    sidebar:SetScript("OnUpdate", updateWidthResize)
+    updateWidthResize()
+end
+
+function hud:StopSidebarWidthResize(commit)
+    local drag = widthDrag
+    if not drag then return end
+    if commit and not InCombatLockdown() then
+        updateWidthResize()
+        if drag.width ~= drag.startWidth then
+            state.sidebarWidth = drag.width
+            state.sidebarReferenceWidth = drag.referenceWidth
+            state.resizeOffsets = captureResizeOffsets()
+        end
+    end
+    widthDrag = nil
+    sidebar:SetScript("OnUpdate", nil)
+    if drag.width ~= drag.startWidth then self:Layout() end
+end
+
 function hud:Layout()
     if not sidebar then return end
+    stopResize(false)
     if InCombatLockdown() then
         pendingLayout = true
         return
@@ -149,42 +365,34 @@ function hud:Layout()
     pendingLayout = false
     local side = config.side == "RIGHT" and "RIGHT" or "LEFT"
     local top, bottom = "TOP" .. side, "BOTTOM" .. side
-    local screenWidth, screenHeight = UIParent:GetSize()
-    local width = math.min(math.max(config.minWidth, screenWidth * config.widthFraction), screenWidth * 0.45)
-    local begin = config.inset + config.headerHeight
-    local fixed = begin + config.inset
-    for _, id in ipairs(order) do
-        fixed = fixed + cards[id].headerHeight + config.gap
-    end
-    local heights = getBodyHeights(math.max(0, screenHeight - fixed), math.max(0, width - 2 * config.inset))
-    for id, height in pairs(heights) do
-        if cards[id].def.square then width = math.min(width, height + 2 * config.inset) end
-    end
+    rail:SetWidth(config.railWidth / rail:GetEffectiveScale())
+    local screenWidth, available, horizontalInset = sidebarSpace()
+    local preferredWidth = math.min(state.sidebarReferenceWidth or defaultSidebarWidth(screenWidth), screenWidth * 0.45)
+    local referenceWidth, heights = measureSidebar(preferredWidth, available, horizontalInset)
+    local savedWidth = type(state.sidebarWidth) == "number" and state.sidebarWidth
+    local width = widthDrag and widthDrag.width
+        or math.min(math.max(math.min(config.minWidth, referenceWidth), savedWidth or referenceWidth), screenWidth * 0.45)
+    local resizeOffsets = widthDrag and widthDrag.offsets or state.resizeOffsets
+    local remaining = applyResizeOffsets(heights, math.max(0, referenceWidth - horizontalInset),
+        math.max(0, width - horizontalInset), resizeOffsets)
+    remaining = remaining + redistributeCollapsedSpace(heights)
     sidebar:ClearAllPoints()
     sidebar:SetPoint(top, UIParent, top)
     sidebar:SetPoint(bottom, UIParent, bottom)
     sidebar:SetWidth(width)
-    rail:ClearAllPoints()
-    rail:SetPoint(top, UIParent, top)
-    rail:SetPoint(bottom, UIParent, bottom)
-    rail:SetWidth(config.railWidth)
-    local offset = begin
-    for _, id in ipairs(order) do
+    local offset = 0
+    for index, id in ipairs(order) do
         local card = cards[id]
         local height = heights[id] or 0
         local visible = not state.collapsed and (card.def.headerless or not state.widgets[id]) and height > 0
-        offset = offset + config.gap
-        card.frame:ClearAllPoints()
-        card.frame:SetPoint("TOPLEFT", sidebar, "TOPLEFT", config.inset, -offset)
-        card.frame:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -config.inset, -offset)
-        card.frame:SetHeight(card.headerHeight + height)
+        -- Keep a trailing footer in place if no expandable section follows the collapse.
+        if index == #order and card.def.headerless then offset = offset + remaining end
+        positionCard(card, -offset, card.headerHeight + height)
         card.body:SetShown(visible)
-        if card.toggle then card.toggle.label:SetText(state.widgets[id] and "+" or "-") end
         if card.def.layout then card.def.layout(card, visible) end
-        offset = offset + card.headerHeight + height
+        offset = offset + card.headerHeight + height + config.gap
     end
     sidebar:SetShown(not state.collapsed)
-    rail:SetShown(state.collapsed)
 end
 
 function hud:RequestLayout()
@@ -216,6 +424,7 @@ end
 
 local function toggleSidebar()
     state.collapsed = not state.collapsed
+    hud:StopSidebarWidthResize(false)
     hud:Layout()
 end
 
@@ -223,35 +432,55 @@ local function setup()
     PepperHudState = type(PepperHudState) == "table" and PepperHudState or {}
     state = PepperHudState
     state.widgets = type(state.widgets) == "table" and state.widgets or {}
+    state.resizeOffsets = type(state.resizeOffsets) == "table" and state.resizeOffsets or {}
+    if type(state.sidebarReferenceWidth) ~= "number" then
+        state.sidebarReferenceWidth = type(state.sidebarWidth) == "number" and state.sidebarWidth or nil
+    end
     if state.collapsed == nil then state.collapsed = false end
     sidebar = CreateFrame("Frame", "PepperHudSidebar", UIParent)
     hud:Tint(sidebar, theme.column):SetAllPoints()
-    local spine = hud:Tint(sidebar, theme.accent, "BORDER")
-    local edge = config.side == "RIGHT" and "RIGHT" or "LEFT"
-    spine:SetPoint("TOP" .. edge)
-    spine:SetPoint("BOTTOM" .. edge)
-    spine:SetWidth(1)
-    local title = hud:Label(sidebar, "PepperHud")
-    title:SetPoint("TOPLEFT", config.inset, -11)
-    local collapse = hud:Button(sidebar, config.side == "RIGHT" and ">" or "<", toggleSidebar)
-    collapse:SetPoint("TOPRIGHT", -config.inset, -4)
-    collapse:SetSize(28, config.headerHeight)
     rail = CreateFrame("Button", "PepperHudRail", UIParent)
-    hud:Tint(rail, theme.accent):SetAllPoints()
+    rail:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
+    rail:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT")
+    rail:SetFrameLevel(sidebar:GetFrameLevel() + 1)
+    hud:Tint(rail, { 0, 0, 0, 1 }):SetAllPoints()
     rail:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
-    rail:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.3)
+    rail:GetHighlightTexture():SetVertexColor(unpack(theme.accent))
     rail:SetScript("OnClick", toggleSidebar)
     for _, id in ipairs(config.order) do
         local definition = registry[id]
         if definition and not cards[id] then
             local card = makeCard(id, definition)
             cards[id] = card
+            local aboveID = order[#order]
+            if card.header then
+                if not definition.square and aboveID and cards[aboveID].header then
+                    card.resizeAbove = aboveID
+                end
+                card.header:RegisterForDrag("LeftButton")
+                card.header:SetScript("OnMouseDown", function(header, button)
+                    if button == "LeftButton" then
+                        local _, cursorY = GetCursorPosition()
+                        header.dragged = false
+                        header.resizeCursorY = cursorY
+                    end
+                end)
+                card.header:SetScript("OnMouseUp", function(header) header.resizeCursorY = nil end)
+                card.header:SetScript("OnDragStart", function(header)
+                    header.dragged = true
+                    if card.resizeAbove then startResize(id) end
+                end)
+                card.header:SetScript("OnDragStop", function() stopResize(true) end)
+            end
             order[#order + 1] = id
             definition.create(card, config.widgets[id] or {})
         end
     end
     hud:Layout()
-    UIParent:HookScript("OnSizeChanged", function() hud:RequestLayout() end)
+    UIParent:HookScript("OnSizeChanged", function()
+        hud:StopSidebarWidthResize(false)
+        hud:RequestLayout()
+    end)
     if EditModeManagerFrame and EditModeManagerFrame.ApplyLayouts then
         hooksecurefunc(EditModeManagerFrame, "ApplyLayouts", function() hud:RequestLayout() end)
     end
@@ -260,18 +489,23 @@ local function setup()
 end
 
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterEvent("UI_SCALE_CHANGED")
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         setup()
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        if stopResize(false) then pendingLayout = true end
+        hud:StopSidebarWidthResize(false)
     elseif event == "PLAYER_REGEN_ENABLED" then
         local jobs = pending
         pending = {}
         for _, job in pairs(jobs) do job() end
         if pendingLayout then hud:Layout() end
     else
+        hud:StopSidebarWidthResize(false)
         hud:RequestLayout()
     end
 end)

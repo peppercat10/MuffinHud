@@ -1,7 +1,7 @@
 local _, hud = ...
 local theme = hud.config.theme
 local containers = C_Container
-local columns, visibleRows, maxGap = 7, 3, 4
+local defaultColumns, visibleRows, maxGap = 7, 3, 4
 local scrollbarGutter, verticalInset = 7, 5
 local bagBindings = {
     "TOGGLEBACKPACK", "OPENALLBAGS", "TOGGLEALLBAGS",
@@ -101,7 +101,10 @@ local function makeSlot(card, bag, slot)
     updateAction(button)
     button:SetScript("PostClick", click)
     button:SetScript("OnDragStart", pickup)
-    button:SetScript("OnReceiveDrag", pickup)
+    button:SetScript("OnReceiveDrag", function(self)
+        -- Releasing another widget's drag over a slot also fires OnReceiveDrag.
+        if CursorHasItem() then pickup(self) end
+    end)
     button:SetScript("OnEnter", showTooltip)
     button:SetScript("OnLeave", hideTooltip)
     button:SetScript("OnHide", function(self)
@@ -175,28 +178,29 @@ local function setScroll(card, offset)
 end
 
 local function getSlotGeometry(width)
-    local gap = math.min(maxGap, width / (2 * columns))
-    return (width - (columns - 1) * gap) / columns, gap
+    local gap = math.min(maxGap, width / (2 * defaultColumns))
+    return (width - (defaultColumns - 1) * gap) / defaultColumns, gap
 end
 
-local function getBodyHeight(bodyWidth)
+local function getBodyHeight(bodyWidth, rows)
     local slotSize, gap = getSlotGeometry(math.max(0, bodyWidth - scrollbarGutter))
-    return visibleRows * slotSize + (visibleRows - 1) * gap + 2 * verticalInset
+    return rows * slotSize + (rows - 1) * gap + 2 * verticalInset
 end
 
 local function arrange(card, counts, total)
     local scroll, canvas = card.scroll, card.canvas
     local width, height = scroll:GetSize()
     if width <= 0 or height <= 0 then return end
-    local slotSize, gap = getSlotGeometry(width)
-    -- On very short windows the sidebar may shrink every section.
-    gap = math.min(gap, height / (2 * visibleRows))
-    slotSize = math.min(slotSize, (height - (visibleRows - 1) * gap) / visibleRows)
+    local slotSize, gap = getSlotGeometry(math.max(0, card.referenceBodyWidth - scrollbarGutter))
+    -- Resize the viewport through whole-sized slots unless even one row cannot fit.
+    slotSize = math.min(slotSize, width, height)
     local step = slotSize + gap
-    local firstRow = card.step and math.floor(scroll:GetVerticalScroll() / card.step + 0.5) or 0
+    local columns = math.max(1, math.floor((width + gap + 0.001) / step))
+    local firstSlot = card.step and math.floor(scroll:GetVerticalScroll() / card.step + 0.5) * card.columns or 0
     local gridHeight = math.max(0, math.ceil(total / columns) * step - gap)
     local top = math.max(0, (height - gridHeight) / 2)
     local geometryChanged = card.slotSize ~= slotSize or card.step ~= step or card.gridTop ~= top
+        or card.columns ~= columns
     local index = 0
     -- Grid order follows the actual bag and slot order, including empty cells.
     for _, bag in ipairs(card.bagIDs) do
@@ -220,11 +224,11 @@ local function arrange(card, counts, total)
         for slot = count + 1, #slots do slots[slot]:Hide() end
     end
 
-    card.slotSize, card.step, card.gridTop = slotSize, step, top
+    card.slotSize, card.step, card.gridTop, card.columns = slotSize, step, top, columns
     canvas:SetWidth(width)
     canvas:SetHeight(math.max(1, top + gridHeight))
     scroll:UpdateScrollChildRect()
-    setScroll(card, firstRow * step)
+    setScroll(card, math.floor(firstSlot / columns) * step)
 end
 
 local function refresh(card)
@@ -269,7 +273,7 @@ local function createSortButton(card)
         if canSort() then containers.SortBags() end
     end)
     button:SetSize(42, hud.config.headerHeight)
-    button:SetPoint("RIGHT", card.toggle, "LEFT", -2, 0)
+    button:SetPoint("RIGHT", card.header, "RIGHT", -hud.config.inset, 0)
     card.sort = button
 end
 
@@ -291,7 +295,7 @@ local function create(card)
     card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
     createSortButton(card)
     card.capacity = hud:Label(card.header, "", true)
-    card.capacity:SetPoint("RIGHT", card.sort or card.toggle, "LEFT", -8, 0)
+    card.capacity:SetPoint("RIGHT", card.sort or card.header, card.sort and "LEFT" or "RIGHT", -8, 0)
     card.scrollTrack = hud:Tint(card.body, theme.border, "ARTWORK")
     card.scrollTrack:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
     card.scrollTrack:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
@@ -344,8 +348,8 @@ end
 
 hud:Register("bags", {
     title = "Bags",
-    reserve = true,
-    bodyHeight = getBodyHeight,
+    bodyHeight = function(width) return getBodyHeight(width, visibleRows) end,
+    minBodyHeight = function(width) return getBodyHeight(width, 1) end,
     create = create,
     layout = function(card, visible)
         card.visible = visible
