@@ -50,6 +50,8 @@ MuffinHud is a standalone Lua addon for **WoW Forever**, targeting interface `16
 - A live bag removal changed the grid from 72 to 60 cells. The first three rows looked the same because both grids overflowed the viewport. For capacity bugs, compare total rendered cells, reported capacity, and the bottom of the scroll range. WoW's `/eventtrace` can confirm the event sequence.
 - Preserve secure item buttons, drag and drop, tooltips, and stock slot interactions when changing visuals. Switching bags can shift later slots because the grid follows actual container order.
 
+- Item locks live in `Widgets/ItemLock.lua` (`state.lockedCopies`, by item GUID, so only the clicked copy is locked). Any new way to move, sell or consume a bag item from our slots must ask `hud.itemLock:IsLocked` first. It was written for this addon; BagItemLock was only read for behaviour, so do not copy its code or art.
+
 ## Chat details
 
 - General shows everything except Trade/LFG, including whispers and guild chat. Whispers includes AFK, DND, ignored, and Battle.net offline replies. Guild holds guild and officer chat only. Trade/LFG matches channel names for trade and group finding.

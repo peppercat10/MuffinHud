@@ -110,27 +110,43 @@ local function showTooltip(button)
     if not containers.GetContainerItemID(button.bag, button.slot) then return end
     GameTooltip:SetOwner(button, hud.config.side == "RIGHT" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
     GameTooltip:SetBagItem(button.bag, button.slot)
+    if hud.itemLock:IsLocked(button.bag, button.slot) then
+        GameTooltip:AddLine("Locked. Alt+right-click unlocks it.", 1, 0.82, 0)
+        GameTooltip:Show()
+    end
 end
 
 local function hideTooltip(button)
     if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
 end
 
+-- Picking an item up is the way to drop, trade, mail, bank or auction it, so a locked one stays put.
+-- That covers dropping onto it too, which would swap it onto the cursor.
 local function pickup(button)
+    if hud.itemLock:IsLocked(button.bag, button.slot) then
+        hud.itemLock:Warn(button.bag, button.slot)
+        return
+    end
     containers.PickupContainerItem(button.bag, button.slot)
 end
 
 local function click(button, mouseButton)
     if mouseButton == "RightButton" then
-        if button.card.context == "merchant" and not IsModifiedClick() and not CursorHasItem() then
-            containers.UseContainerItem(button.bag, button.slot)
+        if IsAltKeyDown() and not IsControlKeyDown() and not IsShiftKeyDown() then
+            hud.itemLock:Toggle(button.bag, button.slot)
+        elseif button.card.context == "merchant" and not IsModifiedClick() and not CursorHasItem() then
+            if hud.itemLock:IsLocked(button.bag, button.slot) then
+                hud.itemLock:Warn(button.bag, button.slot)
+            else
+                containers.UseContainerItem(button.bag, button.slot)
+            end
         end
         return
     end
     local item = containers.GetContainerItemInfo(button.bag, button.slot)
     if item and IsModifiedClick() then
         if item.hyperlink and HandleModifiedItemClick(item.hyperlink) then return end
-        if IsModifiedClick("SPLITSTACK") and not CursorHasItem() and not item.isLocked and item.stackCount > 1 then
+        if IsModifiedClick("SPLITSTACK") and not hud.itemLock:IsLocked(button.bag, button.slot) and not CursorHasItem() and not item.isLocked and item.stackCount > 1 then
             if StackSplitFrame and StackSplitFrame.OpenStackSplitFrame then
                 StackSplitFrame:OpenStackSplitFrame(item.stackCount, button, "BOTTOMLEFT", "TOPLEFT")
             elseif OpenStackSplitFrame then
@@ -145,6 +161,11 @@ end
 local function updateAction(button)
     -- The secure action targets the underlying slot even when its visual position changes.
     local action = not button.card.context and "item" or nil
+    -- Using a slot would also disenchant it with a waiting spell, or put it in an open guild bank.
+    if action and (SpellIsTargeting() or (GuildBankFrame and GuildBankFrame:IsShown()))
+        and hud.itemLock:IsLocked(button.bag, button.slot) then
+        action = nil
+    end
     if button:GetAttribute("type2") ~= action then button:SetAttribute("type2", action) end
 end
 
@@ -161,6 +182,10 @@ local function makeSlot(card, bag, slot)
         button:SetAttribute(modifier .. "type2", "")
     end
     updateAction(button)
+    -- Decided again at the click, for what has opened since.
+    button:SetScript("PreClick", function(self)
+        if not InCombatLockdown() then updateAction(self) end
+    end)
     button:SetScript("PostClick", click)
     button:SetScript("OnDragStart", pickup)
     button:SetScript("OnReceiveDrag", function(self)
@@ -193,6 +218,11 @@ local function makeSlot(card, bag, slot)
     overlay:SetFrameLevel(button.cooldown:GetFrameLevel() + 1)
     button.count = hud:Label(overlay, "")
     button.count:SetPoint("BOTTOMRIGHT", -2, 1)
+    button.lock = overlay:CreateTexture(nil, "OVERLAY")
+    button.lock:SetTexture("Interface\\PetBattles\\PetBattle-LockIcon")
+    button.lock:SetPoint("TOPRIGHT", -1, -1)
+    button.lock:SetSize(14, 14)
+    button.lock:Hide()
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.13)
     return button
@@ -218,6 +248,7 @@ local function updateSlot(button)
         button.border:SetColorTexture(unpack(theme.border))
     end
     button.icon:SetTexture(item and item.iconFileID)
+    button.lock:SetShown(hud.itemLock:IsLocked(button.bag, button.slot))
     button.icon:SetDesaturated(item and item.isLocked or false)
     button.count:SetText(item and item.stackCount > 1 and item.stackCount or "")
     local start, duration, enabled = containers.GetContainerItemCooldown(button.bag, button.slot)
@@ -365,7 +396,7 @@ end
 local function createSortButton(card)
     if not containers.SortBags then return end
     local button = hud:Button(card.header, "Sort", function()
-        if canSort() then containers.SortBags() end
+        if canSort() then hud.itemLock:Sort(containers.SortBags) end
     end)
     button:SetSize(42, hud.config.headerHeight)
     card.sort = button
@@ -406,6 +437,7 @@ local function create(card)
         end
     end
 
+    hud.itemLock.onChange = function() refresh(card) end
     hideNativeBags()
     overrideBagBindings()
     watchBagToggles()

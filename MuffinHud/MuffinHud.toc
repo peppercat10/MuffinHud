@@ -14,6 +14,7 @@ Focus.lua
 Widgets\Minimap.lua
 Widgets\Objectives.lua
 Widgets\Guide.lua
+Widgets\ItemLock.lua
 Widgets\Bags.lua
 Widgets\Chat.lua
 Widgets\MicroMenu.lua
