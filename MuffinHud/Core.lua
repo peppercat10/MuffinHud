@@ -815,6 +815,7 @@ local function setup()
     end
     SLASH_MUFFINHUD1 = "/muffinhud"
     SlashCmdList.MUFFINHUD = toggleSidebar
+    hud:SaveProfile()
     -- Last, so a problem with the settings page cannot stop the sidebar from loading.
     hud:SetupSettings(state)
     for _, id in ipairs(config.order) do

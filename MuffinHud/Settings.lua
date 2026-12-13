@@ -206,4 +206,13 @@ function hud:SetupSettings(state)
     self:AddSettingSlider(category, "headerHeight", "Category thickness", headerHeight, thinnest, thickest,
         function() return self:HeaderHeight() end,
         function(height) self:SetHeaderHeight(height) end)
+    -- Picking a character copies its settings and reloads at once, as much of them apply at load.
+    local others = self:OtherProfiles()
+    local choices = { { "", #others > 0 and "Choose a character" or "No other characters yet" } }
+    for _, name in ipairs(others) do choices[#choices + 1] = { name, name } end
+    self:AddSettingDropdown(category, "importFrom", "Import settings from", "", choices,
+        function() return "" end,
+        function(name)
+            if self:ImportProfile(name) then ReloadUI() end
+        end)
 end
