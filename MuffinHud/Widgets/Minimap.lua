@@ -30,6 +30,33 @@ local function createTracking(card)
     hud:WatchNativeParent(tracking, slot)
 end
 
+local function createSettingsButton(card)
+    local button = CreateFrame("Button", nil, card.header)
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("CENTER")
+    -- A thin gold rim like the one on the tracking button. The tracking art has its rim painted in.
+    local rim = CreateFrame("Frame", nil, button, "BackdropTemplate")
+    rim:SetAllPoints()
+    rim:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8 })
+    rim:SetBackdropBorderColor(0.85, 0.66, 0.30, 1)
+    button.icon = icon
+    icon:SetTexture("Interface\\Icons\\INV_Drink_08")
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+    button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.18)
+    button:SetScript("OnClick", function() hud:ToggleSettings() end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText("MuffinHud settings")
+    end)
+    local function hideTooltip(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    button:SetScript("OnLeave", hideTooltip)
+    button:SetScript("OnHide", hideTooltip)
+    card.settingsButton = button
+end
+
 local function layoutTracking(card)
     local tracking = card.tracking
     if not tracking then return end
@@ -77,6 +104,7 @@ end
 local function create(card, options)
     createClock(card, options)
     createTracking(card)
+    createSettingsButton(card)
     local map = Minimap
     if not map then
         hud:Hint(card.body, "Minimap unavailable")
@@ -112,8 +140,19 @@ end
 
 local function layout(card, visible)
     hud:PlaceHeaderItem(card.clock, card.header)
+    if card.trackingSlot then card.trackingSlot:SetHeight(card.headerHeight - 2) end
     if card.trackingSlot then hud:PlaceHeaderItem(card.trackingSlot, card.header, card.clock) end
     layoutTracking(card)
+    -- Take the tracking frame's size as displayed, which follows the header thickness.
+    local button, tracking = card.settingsButton, card.tracking
+    local size = math.min(18, card.headerHeight - 4)
+    if tracking and tracking:GetHeight() > 0 then size = tracking:GetHeight() * tracking:GetScale() end
+    -- The tracking art is drawn past the edges of its frame. These match what shows on screen.
+    local width, height = size * 1.38, size * 1.24
+    button:SetSize(width, height)
+    -- The mug stays square inside the rim.
+    button.icon:SetSize(height - 4, height - 4)
+    hud:PlaceHeaderItem(button, card.header, card.trackingSlot or card.clock)
     local map = card.map
     if not map then return end
     if map:GetParent() ~= card.body then map:SetParent(card.body) end

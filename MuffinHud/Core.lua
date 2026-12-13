@@ -6,6 +6,9 @@ local sidebar, rail, state
 local resizeDrag, widthDrag
 local pendingLayout
 local pending = {}
+local smallestText, largestText = 8, 18 -- The largest that sits comfortably in a header.
+local defaultText = 10
+local thinnestHeader, thickestHeader = 18, 40
 local events = CreateFrame("Frame")
 
 function hud:Register(id, definition)
@@ -68,7 +71,38 @@ function hud:SetSide(side)
     end)
 end
 
--- Header items start at the end opposite the title and run toward it.
+function hud:TextSizeRange()
+    return smallestText, largestText
+end
+
+-- The size of the text in the section headers.
+function hud:TextSize()
+    local size = state and state.titleSize
+    if type(size) ~= "number" then return defaultText end
+    return math.max(smallestText, math.min(largestText, size))
+end
+
+function hud:SetTextSize(size)
+    state.titleSize = size
+    self:Layout()
+end
+
+function hud:HeaderHeightRange()
+    return thinnestHeader, thickestHeader
+end
+
+function hud:HeaderHeight()
+    local height = state and state.headerHeight
+    if type(height) ~= "number" then return config.headerHeight end
+    return math.max(thinnestHeader, math.min(thickestHeader, height))
+end
+
+function hud:SetHeaderHeight(height)
+    state.headerHeight = height
+    self:Layout()
+end
+
+-- Header items start at the end facing the game on the left side, mirrored on the right.
 function hud:PlaceHeaderItem(item, header, after)
     local onRight = self:IsRight()
     local near, far = onRight and "LEFT" or "RIGHT", onRight and "RIGHT" or "LEFT"
@@ -128,10 +162,9 @@ local function makeCard(id, definition)
     border:SetPoint("BOTTOMLEFT")
     border:SetPoint("BOTTOMRIGHT")
     border:SetHeight(1)
-    local title = hud:Label(header, definition.title)
     body:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
     body:SetPoint("BOTTOMRIGHT")
-    local card = { frame = frame, header = header, title = title, body = body, def = definition,
+    local card = { frame = frame, header = header, body = body, def = definition,
         headerHeight = config.headerHeight }
     return card
 end
@@ -253,6 +286,22 @@ end
 -- The space on the screen edge side of a section: the dark border and the rail.
 local function edgeInset()
     return config.margin + rail:GetWidth()
+end
+
+local function sizeText(frame, size)
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region:GetObjectType() == "FontString" then
+            local font, _, flags = region:GetFont()
+            if font then region:SetFont(font, size, flags) end
+        end
+    end
+end
+
+-- Anything a widget adds to the header, and the labels of its header buttons.
+local function sizeHeaderText(header)
+    local size = hud:TextSize()
+    sizeText(header, size)
+    for _, child in ipairs({ header:GetChildren() }) do sizeText(child, size) end
 end
 
 local function positionCard(card, y, height)
@@ -495,6 +544,14 @@ function hud:Layout()
     rail:SetPoint(top, UIParent, top)
     rail:SetPoint(bottom, UIParent, bottom)
     rail:SetWidth(config.railWidth / rail:GetEffectiveScale())
+    -- Before measuring: the headers take their height out of the space the sections share.
+    for _, id in ipairs(order) do
+        local card = cards[id]
+        if card.header then
+            card.headerHeight = hud:HeaderHeight()
+            card.header:SetHeight(card.headerHeight)
+        end
+    end
     local screenWidth, available, horizontalInset = sidebarSpace()
     local preferredWidth = math.min(state.sidebarReferenceWidth or defaultSidebarWidth(screenWidth), screenWidth * 0.45)
     local referenceWidth, heights = measureSidebar(preferredWidth, available, horizontalInset)
@@ -519,10 +576,7 @@ function hud:Layout()
         card.y, card.height = -offset, height
         positionCard(card, card.y, card.headerHeight + height)
         card.body:SetShown(visible)
-        if card.title then
-            card.title:ClearAllPoints()
-            card.title:SetPoint(side, hud:IsRight() and -config.inset or config.inset, 0)
-        end
+        if card.header then sizeHeaderText(card.header) end
         if card.def.layout then card.def.layout(card, visible) end
         offset = offset + card.headerHeight + height + config.gap
     end
@@ -567,6 +621,8 @@ local function setup()
     state = MuffinHudState
     state.widgets = type(state.widgets) == "table" and state.widgets or {}
     state.resizeOffsets = type(state.resizeOffsets) == "table" and state.resizeOffsets or {}
+    state.disabled = type(state.disabled) == "table" and state.disabled or {}
+    hud.state = state
     if type(state.sidebarReferenceWidth) ~= "number" then
         state.sidebarReferenceWidth = type(state.sidebarWidth) == "number" and state.sidebarWidth or nil
     end
@@ -583,7 +639,7 @@ local function setup()
     rail:SetScript("OnClick", toggleSidebar)
     for _, id in ipairs(config.order) do
         local definition = registry[id]
-        if definition and not cards[id] then
+        if definition and not cards[id] and not state.disabled[id] then
             local card = makeCard(id, definition)
             cards[id] = card
             local aboveID = order[#order]
@@ -622,6 +678,10 @@ local function setup()
     SlashCmdList.MUFFINHUD = toggleSidebar
     -- Last, so a problem with the settings page cannot stop the sidebar from loading.
     hud:SetupSettings(state)
+    for _, id in ipairs(config.order) do
+        local definition = registry[id]
+        if definition and definition.settings then hud:AddWidgetSettings(id, definition, state) end
+    end
 end
 
 events:RegisterEvent("PLAYER_LOGIN")

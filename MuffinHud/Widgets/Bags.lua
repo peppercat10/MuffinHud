@@ -3,6 +3,10 @@ local theme = hud.config.theme
 local containers = C_Container
 local defaultColumns, visibleRows, maxGap = 7, 3, 4
 local scrollbarGutter, verticalInset = 7, 5
+local smallestSlot, largestSlot = 20, 64
+-- The size that fits seven slots across the default width. Used until the player picks one.
+local defaultSlot = 32
+local smallestCount, largestCount = 8, 24
 local bagBindings = {
     "TOGGLEBACKPACK", "OPENALLBAGS", "TOGGLEALLBAGS",
     "TOGGLEBAG1", "TOGGLEBAG2", "TOGGLEBAG3", "TOGGLEBAG4", "TOGGLEBAG5", "TOGGLEKEYRING",
@@ -134,14 +138,24 @@ local function makeSlot(card, bag, slot)
     overlay:SetAllPoints()
     overlay:SetFrameLevel(button.cooldown:GetFrameLevel() + 1)
     button.count = hud:Label(overlay, "")
-    hud:UseBodyFont(button.count)
     button.count:SetPoint("BOTTOMRIGHT", -2, 1)
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.13)
     return button
 end
 
+local function countSize()
+    local size = hud.state and hud.state.bagCountSize
+    if type(size) ~= "number" then return hud.config.fontSize end
+    return math.max(smallestCount, math.min(largestCount, size))
+end
+
 local function updateSlot(button)
+    local size = countSize()
+    if button.countSize ~= size then
+        hud:UseBodyFont(button.count, size)
+        button.countSize = size
+    end
     local item = containers.GetContainerItemInfo(button.bag, button.slot)
     local quality = item and item.quality and ITEM_QUALITY_COLORS[item.quality]
     if quality and item.quality > 1 then
@@ -181,9 +195,16 @@ local function setScroll(card, offset)
     end
 end
 
+local function chosenSlot()
+    local size = hud.state and hud.state.bagSlotSize
+    return type(size) == "number" and math.max(smallestSlot, math.min(largestSlot, size)) or nil
+end
+
 local function getSlotGeometry(width)
     local gap = math.min(maxGap, width / (2 * defaultColumns))
-    return (width - (defaultColumns - 1) * gap) / defaultColumns, gap
+    local fitted = (width - (defaultColumns - 1) * gap) / defaultColumns
+    if fitted > 0 then defaultSlot = fitted end
+    return chosenSlot() or fitted, gap
 end
 
 local function getBodyHeight(bodyWidth, rows)
@@ -244,9 +265,8 @@ local function refresh(card)
     end
 end
 
-local function requestArrange(card)
-    card.needsArrange = true
-    if not card.visible then return end
+-- The header count stays up while the section is collapsed, so it is kept current separately from the grid.
+local function updateCapacity(card)
     local counts, total, free = {}, 0, 0
     for _, bag in ipairs(card.bagIDs) do
         local count = containers.GetContainerNumSlots(bag) or 0
@@ -255,7 +275,13 @@ local function requestArrange(card)
         if count > 0 then free = free + containers.GetContainerNumFreeSlots(bag) end
     end
     card.capacity:SetFormattedText("%d/%d slots", total - free, total)
-    if InCombatLockdown() then return end
+    return counts, total
+end
+
+local function requestArrange(card)
+    local counts, total = updateCapacity(card)
+    card.needsArrange = true
+    if not card.visible or InCombatLockdown() then return end
     card.needsArrange = false
     arrange(card, counts, total)
 end
@@ -297,6 +323,7 @@ local function create(card)
     card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
     createSortButton(card)
     card.capacity = hud:Label(card.header, "", true)
+    card.capacity:SetPoint("CENTER", card.header, "CENTER")
     card.scrollTrack = hud:Tint(card.body, theme.border, "ARTWORK")
     card.scrollTrack:SetWidth(3)
     card.scrollThumb = hud:Tint(card.body, theme.accent, "OVERLAY")
@@ -334,7 +361,11 @@ local function create(card)
             if card.needsArrange then requestArrange(card) end
         elseif event == "CURSOR_CHANGED" or event == "PLAYER_REGEN_DISABLED" then
             updateSortButton(card)
-        elseif card.visible then
+        elseif not card.visible then
+            if event == "PLAYER_ENTERING_WORLD" or event == "BAG_CONTAINER_UPDATE" or event == "BAG_UPDATE_DELAYED" then
+                updateCapacity(card)
+            end
+        else
             if event == "PLAYER_ENTERING_WORLD" or event == "BAG_CONTAINER_UPDATE" or event == "BAG_UPDATE_DELAYED" then
                 requestArrange(card)
             end
@@ -364,17 +395,28 @@ hud:Register("bags", {
     bodyHeight = function(width) return getBodyHeight(width, visibleRows) end,
     minBodyHeight = function(width) return getBodyHeight(width, 1) end,
     create = create,
+    settings = function(page, state, row)
+        local function shownSize()
+            return chosenSlot() or math.floor(defaultSlot + 0.5)
+        end
+        hud:AddSettingSlider(page, row, "Slot size", smallestSlot, largestSlot, shownSize, function(size)
+            state.bagSlotSize = size
+            hud:Layout()
+        end)
+        hud:AddSettingSlider(page, row + 1, "Count size", smallestCount, largestCount, countSize, function(size)
+            state.bagCountSize = size
+            hud:Layout()
+        end)
+    end,
     layout = function(card, visible)
         card.visible = visible
         if card.sort then
+            card.sort:SetHeight(card.headerHeight)
             card.sort:SetShown(visible)
             updateSortButton(card)
         end
         if card.sort then hud:PlaceHeaderItem(card.sort, card.header) end
-        if card.capacity then
-            hud:PlaceHeaderItem(card.capacity, card.header, card.sort)
-            card.capacity:SetShown(visible)
-        end
+        if card.capacity then updateCapacity(card) end
         if card.scroll then
             placeViewport(card)
             if visible then requestArrange(card) end
