@@ -88,10 +88,6 @@ local function makeLineView(card, tab, index, options)
 end
 
 local function create(card, options)
-    if C_AddOns.IsAddOnLoaded("ForeverChat") then
-        hud:Hint(card.body, "Turn off ForeverChat to use PepperHud chat.")
-        return
-    end
     if not ChatFrame1 then
         hud:Hint(card.body, "Chat unavailable")
         return

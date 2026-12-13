@@ -108,10 +108,6 @@ local function refresh(card)
 end
 
 local function create(card, options)
-    if C_AddOns.IsAddOnLoaded("JTS_QuestTracker") then
-        hud:Hint(card.body, "Turn off JTS Quest Tracker to use PepperHud's objectives.")
-        return
-    end
     if not questLog or not questLog.GetQuestIDForQuestWatchIndex then
         hud:Hint(card.body, "Tracked quest data unavailable")
         return

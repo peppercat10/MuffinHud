@@ -80,12 +80,6 @@ local function makeButton(parent, source, label)
 end
 
 local function create(card)
-    local bartender = _G.Bartender4
-    local module = bartender and bartender.GetModule and bartender:GetModule("MicroMenu", true)
-    if module and module:IsEnabled() then
-        hud:Hint(card.body, "Turn off Micro Menu in Bartender4 to use this footer.")
-        return
-    end
     local menu = MicroMenu
     if not menu then return end
     card.menu, card.originalParent = menu, menu:GetParent()

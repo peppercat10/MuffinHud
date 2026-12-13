@@ -5,8 +5,7 @@ PepperHud puts a borderless square minimap, a tracked quest list, the combined b
 ## Install
 
 1. Copy the `PepperHud` folder into `World of Warcraft\_forever_\Interface\AddOns`. Check that `PepperHud.toc` is directly inside `AddOns\PepperHud`.
-2. Restart WoW and enable PepperHud on the character selection screen. Disable ForeverChat and JTS Quest Tracker there so PepperHud can take over those two frames.
-3. If you use Bartender4, turn off its **Micro Menu** module and reload the UI. You can keep its action bars.
+2. Restart WoW and enable PepperHud on the character selection screen.
 
 Scroll over **Objectives** to see more tracked quests and their progress. Click a quest title to open its details in the world map.
 
