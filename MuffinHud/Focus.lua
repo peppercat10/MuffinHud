@@ -5,10 +5,17 @@ local _, hud = ...
 -- focus. The column is never handed to Blizzard's own focus code, which gets blocked once an addon
 -- frame is in it. With Gamepad UI off the command shows or hides the column.
 local macroName, macroIcon, macroBody = "MuffinHud", "INV_Drink_08", "/ToggleMuffinHud"
-
+-- A bumper press moves a header one step. Held past the delay, the header then travels at this speed.
+local headerStep, headerDelay, headerSpeed = 10, 0.35, 260
 local focused, current, highlight, proxy, keys, windowsHadFocus, holding
 -- The section being moved around in, or nil while moving between headers.
 local inside
+-- The header a held bumper is waiting to set travelling.
+local waiting
+-- Watches for the game to finish with the controller, such as after typing, to take it up again.
+local returner
+-- Declared early, as resuming after the game is done takes focus again.
+local focus
 -- Set while a vendor, mailbox or trade window is open. windowKeys owns the trigger to the bags.
 local windowOpen, windowKeys
 
@@ -134,9 +141,19 @@ end
 local function bindClicks(button)
     holding = CursorHasItem()
     -- On a section header, confirm goes into the section and the other button collapses it.
-    if sectionOf(button) then
+    local header = sectionOf(button) ~= nil
+    -- The bumpers move a selected header. Elsewhere they keep their usual job.
+    SetOverrideBinding(highlight, true, "PADLSHOULDER", header and "CLICK MuffinHudPadRaise:LeftButton" or nil)
+    SetOverrideBinding(highlight, true, "PADRSHOULDER", header and "CLICK MuffinHudPadLower:LeftButton" or nil)
+    if header then
         SetOverrideBindingClick(highlight, true, "PAD1", "MuffinHudPadEnter")
         SetOverrideBindingClick(highlight, true, "PAD3", "MuffinHudPadConfirm", "LeftButton")
+        return
+    end
+    -- Some items stand for one of the game's own commands, which confirm then runs.
+    if button and button.muffinBinding then
+        SetOverrideBinding(highlight, true, "PAD1", button.muffinBinding)
+        SetOverrideBinding(highlight, true, "PAD3", button.muffinBinding)
         return
     end
     local main = not holding and button and button.muffinConfirm or "LeftButton"
@@ -152,11 +169,16 @@ local function hover(button, script)
 end
 
 local function select(button)
-    if current ~= button then hover(current, "OnLeave") end
+    if current ~= button then
+        hover(current, "OnLeave")
+        -- The bumper's release may not arrive once its binding is gone.
+        waiting = nil
+        hud:StopHeaderMove()
+    end
     current = button
     reveal(button)
     -- The confirm buttons click whatever is selected.
-    proxy:SetAttribute("clickbutton", button.Click and button or nil)
+    proxy:SetAttribute("clickbutton", not button.muffinBinding and button.Click and button or nil)
     highlight:ClearAllPoints()
     highlight:SetAllPoints(button)
     bindClicks(button)
@@ -226,7 +248,38 @@ local function release()
     highlight:Hide()
     hover(current, "OnLeave")
     proxy:SetAttribute("clickbutton", nil)
+    waiting = nil
+    hud:StopHeaderMove()
     current, inside = nil, nil
+end
+
+-- Lets go of the controller for a command that needs it, then takes it up again at the item's return
+-- point once the game is done: no window holding the controller and nothing being typed into.
+local function suspend()
+    local card, target = inside, current.muffinReturn
+    local baseline = windowsHadFocus
+    release()
+    if not (card and target) then return end
+    returner = returner or CreateFrame("Frame", nil, UIParent)
+    local quiet = 0
+    returner:SetScript("OnUpdate", function(self, elapsed)
+        if InCombatLockdown() or hud:IsSidebarHidden() or focused or not gamepadEnabled() then
+            self:Hide()
+            return
+        end
+        local busy = GetCurrentKeyBoardFocus() ~= nil or (windowFocused() and not baseline)
+        -- A short quiet spell, so that one window handing over to the next does not count.
+        quiet = busy and 0 or quiet + elapsed
+        if quiet < 0.2 then return end
+        self:Hide()
+        if not (card.header:IsVisible() and card.body:IsVisible()) then return end
+        focus()
+        select(card.header)
+        enter()
+        local button = target()
+        if inside == card and button and button:IsVisible() then select(button) end
+    end)
+    returner:Show()
 end
 
 -- The back button steps out of a section, and from the headers returns to the game with the column
@@ -238,6 +291,20 @@ local function back()
         local header = inside.header
         inside = nil
         if header:IsVisible() then select(header) else selectFirst() end
+    end
+end
+
+-- Runs for a bumper both on the press and on the release.
+local function bumper(direction)
+    return function(_, _, down)
+        local card = down and sectionOf(current)
+        if card then
+            hud:BumpHeader(card.id, direction * headerStep)
+            waiting = { id = card.id, speed = direction * headerSpeed, at = GetTime() + headerDelay }
+        else
+            waiting = nil
+            hud:StopHeaderMove()
+        end
     end
 end
 
@@ -266,13 +333,22 @@ local function build()
     highlight:SetScript("OnUpdate", function()
         local window = windowFocused()
         -- A window that takes the controller, say from the footer, gets the buttons back.
-        if (window and not windowsHadFocus) or not gamepadEnabled() then
-            release()
+        local typing = GetCurrentKeyBoardFocus() ~= nil
+        if (window and not windowsHadFocus) or not gamepadEnabled() or typing then
+            if current and current.muffinBinding and not InCombatLockdown() then
+                suspend()
+            else
+                release()
+            end
             return
         end
         windowsHadFocus = window
         if CursorHasItem() ~= holding and not InCombatLockdown() then bindClicks(current) end
         if not (current and current:IsVisible()) and not InCombatLockdown() then selectFirst() end
+        if waiting and GetTime() >= waiting.at then
+            hud:StartHeaderMove(waiting.id, waiting.speed)
+            waiting = nil
+        end
     end)
 
     -- A secure button, so that using items and opening menus is not blocked as an addon's doing.
@@ -291,11 +367,15 @@ local function build()
     -- Bound only while a header is selected. It acts on release: entering rebinds the button, and
     -- acting on press would hand the release on to the first item and click it.
     key("MuffinHudPadEnter", "PAD1", enter, "AnyUp")
+    key("MuffinHudPadRaise", "PADLSHOULDER", bumper(-1))
+    key("MuffinHudPadLower", "PADRSHOULDER", bumper(1))
+    MuffinHudPadRaise:RegisterForClicks("AnyDown", "AnyUp")
+    MuffinHudPadLower:RegisterForClicks("AnyDown", "AnyUp")
     -- Hidden by the rail or /muffinhud while focused.
     column():HookScript("OnHide", release)
 end
 
-local function focus()
+function focus()
     build()
     focused = true
     windowsHadFocus = windowFocused()

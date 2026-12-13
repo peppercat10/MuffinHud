@@ -463,10 +463,18 @@ local function resizedOffsets(drag, delta)
     return offsets
 end
 
-local function updateResize()
+-- The header follows the cursor, or travels at the drag's own speed when a controller moves it.
+local function updateResize(_, elapsed)
     local drag = resizeDrag
-    local _, cursorY = GetCursorPosition()
-    local delta = math.max(drag.minimum, math.min(drag.maximum, (drag.cursorY - cursorY) / drag.scale))
+    local wanted
+    if drag.speed then
+        wanted = drag.travel + drag.speed * (elapsed or 0)
+    else
+        local _, cursorY = GetCursorPosition()
+        wanted = (drag.cursorY - cursorY) / drag.scale
+    end
+    local delta = math.max(drag.minimum, math.min(drag.maximum, wanted))
+    drag.travel = delta
     if delta == drag.appliedDelta then return delta end
     drag.appliedDelta = delta
     local changes = heightChanges(drag, delta)
@@ -512,7 +520,7 @@ local function resizeBounds(drag)
     if maximum - minimum >= 1 then return minimum, maximum end
 end
 
-local function startResize(id)
+local function startResize(id, speed)
     if widthDrag or InCombatLockdown() or state.collapsed then return end
     local drag = planResize(id)
     if not drag then return end
@@ -523,9 +531,28 @@ local function startResize(id)
     drag.cursorY = card.header.resizeCursorY or cursorY
     drag.scale = sidebar:GetEffectiveScale()
     drag.appliedDelta = 0
+    drag.speed, drag.travel = speed, 0
     resizeDrag = drag
     sidebar:SetScript("OnUpdate", updateResize)
     updateResize()
+end
+
+-- The controller's way of resizing, positive being down: one step, or travelling until stopped.
+function hud:BumpHeader(id, distance)
+    if resizeDrag then return end
+    startResize(id, 0)
+    if resizeDrag then
+        resizeDrag.travel = distance
+        stopResize(true)
+    end
+end
+
+function hud:StartHeaderMove(id, speed)
+    if not resizeDrag then startResize(id, speed) end
+end
+
+function hud:StopHeaderMove()
+    if resizeDrag and resizeDrag.speed then stopResize(true) end
 end
 
 local function sidebarSpace()

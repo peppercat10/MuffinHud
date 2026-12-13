@@ -181,6 +181,10 @@ local function create(card, options)
     input:SetPoint("BOTTOMLEFT", 5, 1)
     input:SetPoint("BOTTOMRIGHT", -5, 1)
     input:SetHeight(21)
+    -- A controller opens chat with the game's own command. Opening it from here would count as the
+    -- addon's doing and be blocked. Afterwards the controller returns to the tab being read.
+    input.muffinBinding = "OPENCHAT"
+    input.muffinReturn = function() return card.views[card.selected].button end
     hud:Tint(input, theme.header):SetAllPoints()
     local seen, ring, cursor = {}, {}, 1
     local function firstCopy(source, args)
