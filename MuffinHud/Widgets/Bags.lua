@@ -15,9 +15,13 @@ local interactionPanels = {
     TRADE_SHOW = "trade", TRADE_CLOSED = true,
 }
 
-local function overrideBagBindings(host)
+local function overrideBagBindings()
     -- Override the stock bag commands for this session without changing saved bindings.
-    local sink = CreateFrame("Button", "MuffinHudBagBindingSink", host)
+    local sink = CreateFrame("Button", "MuffinHudBagBindingSink", UIParent)
+    sink:SetScript("OnClick", function()
+        -- A hidden sidebar or a collapsed section opens. An open section collapses.
+        if hud:IsVisible("bags") then hud:ToggleWidget("bags") else hud:OpenWidget("bags") end
+    end)
     local function refresh()
         hud:OutOfCombat("bagBindings", function()
             ClearOverrideBindings(sink)
@@ -307,7 +311,7 @@ local function create(card)
     end
 
     hideNativeBags()
-    overrideBagBindings(card.body)
+    overrideBagBindings()
     local events = CreateFrame("Frame")
     for _, event in ipairs({
         "PLAYER_ENTERING_WORLD", "BAG_CONTAINER_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",

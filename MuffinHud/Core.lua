@@ -195,10 +195,12 @@ local function applyResizeOffsets(heights, referenceBodyWidth, bodyWidth, resize
         local options = config.widgets[id] or {}
         local minimum = definition.minBodyHeight and definition.minBodyHeight(referenceBodyWidth, options)
             or options.minHeight or heights[id]
-        if definition.square then minimum = 1 end
+        if definition.square then minimum = math.min(options.minHeight or 1, referenceBodyWidth) end
         if definition.headerless then minimum = heights[id] end
         card.resizeMinimum = math.min(heights[id], minimum)
-        remainingMinimum = remainingMinimum + card.resizeMinimum
+        -- A collapsed body takes no room, so its open neighbors may use its share.
+        card.clampMinimum = state.widgets[id] and not definition.reserve and 0 or card.resizeMinimum
+        remainingMinimum = remainingMinimum + card.clampMinimum
     end
 
     local total = 0
@@ -208,13 +210,13 @@ local function applyResizeOffsets(heights, referenceBodyWidth, bodyWidth, resize
         local card = cards[id]
         local nextID = order[index + 1]
         local defaultBottom = defaultTop + heights[id]
-        remainingMinimum = remainingMinimum - card.resizeMinimum
+        remainingMinimum = remainingMinimum - card.clampMinimum
         local maximum = total - remainingMinimum
         if card.def.square then maximum = math.min(maximum, top + math.max(referenceBodyWidth, bodyWidth)) end
         local target = defaultBottom
         local nextOffset = nextID and resizeOffsets[nextID]
         if type(nextOffset) == "number" then target = target + nextOffset end
-        local bottom = math.max(top + card.resizeMinimum, math.min(target, maximum))
+        local bottom = math.max(top + card.clampMinimum, math.min(target, maximum))
         card.resizeOffset = top - defaultTop
         heights[id] = bottom - top
         defaultTop, top = defaultBottom, bottom
@@ -264,17 +266,108 @@ local function positionCard(card, y, height)
     card.frame:SetHeight(height)
 end
 
+local function isExpanded(id)
+    return not cards[id].def.headerless and not state.widgets[id]
+end
+
+-- Dragging a header moves the boundary between the nearest open section above it (a) and the
+-- nearest open section at or below it (b, if there is one). "last" is the last section with a header.
+local function planResize(id)
+    local index, last
+    for i, other in ipairs(order) do
+        if other == id then index = i end
+        if not cards[other].def.headerless then last = i end
+    end
+    local a = index - 1
+    while a > 0 and not isExpanded(order[a]) do a = a - 1 end
+    if a == 0 then return end
+    local b = index
+    while b <= last and not isExpanded(order[b]) do b = b + 1 end
+    return { id = id, a = a, b = b <= last and b or nil, last = last, changes = {} }
+end
+
+-- How much an open section can still give up.
+local function spareHeight(index)
+    if not isExpanded(order[index]) then return 0 end
+    local card = cards[order[index]]
+    return math.max(0, card.height - card.resizeMinimum)
+end
+
+-- Each section's change in height once the header has travelled delta (positive is down). The
+-- section being pushed into shrinks to its minimum, then the next one along gives up space.
+local function heightChanges(drag, delta)
+    local changes = {}
+    local function take(from, to, step, amount)
+        for i = from, to, step do
+            local taken = math.min(amount, spareHeight(i))
+            if taken > 0 then changes[i] = -taken end
+            amount = amount - taken
+        end
+    end
+    if delta >= 0 then
+        changes[drag.a] = delta
+        -- Anything the open sections cannot give comes out of the free space above the footer.
+        if drag.b then take(drag.b, drag.last, 1, delta) end
+    else
+        if drag.b then changes[drag.b] = -delta end
+        take(drag.a, 1, -1, -delta)
+    end
+    return changes
+end
+
+-- Saved offsets describe the all-expanded layout. Rebuild that layout around the new open heights,
+-- so collapsed sections keep their own height where there is room for it.
+local function resizedOffsets(drag, delta)
+    local offsets = captureResizeOffsets()
+    local changes = heightChanges(drag, delta)
+    local heights, collapsed, total, used = {}, {}, 0, 0
+    for i = 1, drag.last do
+        local card = cards[order[i]]
+        total = total + card.expandedHeight
+        if isExpanded(order[i]) then
+            local height = card.height + (changes[i] or 0)
+            local room, own = math.max(0, height - card.resizeMinimum), height
+            for _, j in ipairs(collapsed) do
+                heights[j] = math.min(cards[order[j]].expandedHeight, room)
+                room, own = room - heights[j], own - heights[j]
+            end
+            heights[i] = own
+            used, collapsed = used + height, {}
+        else
+            collapsed[#collapsed + 1] = i
+        end
+    end
+    -- Trailing collapsed sections share what is left above the footer.
+    local left = total - used
+    for n, j in ipairs(collapsed) do
+        heights[j] = n == #collapsed and left or math.min(cards[order[j]].expandedHeight, left)
+        left = left - heights[j]
+    end
+    local shift = 0
+    for i = 1, drag.last - 1 do
+        shift = shift + heights[i] - cards[order[i]].expandedHeight
+        local nextID = order[i + 1]
+        if offsets[nextID] then offsets[nextID] = offsets[nextID] + shift end
+    end
+    return offsets
+end
+
 local function updateResize()
     local drag = resizeDrag
     local _, cursorY = GetCursorPosition()
     local delta = math.max(drag.minimum, math.min(drag.maximum, (drag.cursorY - cursorY) / drag.scale))
     if delta == drag.appliedDelta then return delta end
     drag.appliedDelta = delta
-    local above, card = drag.above, cards[drag.id]
-    above.frame:SetHeight(drag.aboveHeight + delta)
-    positionCard(card, drag.headerY - delta, drag.cardHeight - delta)
-    if above.def.layout then above.def.layout(above, true) end
-    if card.def.layout then card.def.layout(card, true) end
+    local changes = heightChanges(drag, delta)
+    local shift = 0
+    for i = 1, drag.last do
+        local card = cards[order[i]]
+        local change = changes[i] or 0
+        positionCard(card, card.y - shift, card.headerHeight + card.height + change)
+        shift = shift + change
+        if change ~= (drag.changes[i] or 0) and card.def.layout then card.def.layout(card, true) end
+    end
+    drag.changes = changes
     return delta
 end
 
@@ -284,36 +377,42 @@ local function stopResize(commit)
     local delta = commit and not InCombatLockdown() and updateResize()
     resizeDrag = nil
     sidebar:SetScript("OnUpdate", nil)
-    if delta and math.abs(delta) >= 1 then
-        state.resizeOffsets = captureResizeOffsets()
-        state.resizeOffsets[drag.id] = state.resizeOffsets[drag.id] + delta
-    end
+    if delta and math.abs(delta) >= 1 then state.resizeOffsets = resizedOffsets(drag, delta) end
     if commit and (drag.appliedDelta ~= 0 or pendingLayout) then hud:Layout() end
     return drag.appliedDelta ~= 0
 end
 
-local function resizeBounds(id)
-    local card = cards[id]
-    local aboveID = card.resizeAbove
-    if InCombatLockdown() or state.collapsed or state.widgets[id] or state.widgets[aboveID] then return end
-    local above = cards[aboveID]
-    local minimum = above.resizeMinimum - above.expandedHeight
-    local maximum = card.expandedHeight - card.resizeMinimum
-    if above.def.square then maximum = math.min(maximum, card.body:GetWidth() - above.expandedHeight) end
+-- How far the header can travel: negative is up, positive is down.
+local function resizeBounds(drag)
+    local minimum, maximum = 0, 0
+    for i = 1, drag.a do minimum = minimum - spareHeight(i) end
+    if drag.b then
+        for i = drag.b, drag.last do maximum = maximum + spareHeight(i) end
+    end
+    -- Free space above the footer can be pushed into as well.
+    for i = drag.last, 1, -1 do
+        if isExpanded(order[i]) then break end
+        maximum = maximum + cards[order[i]].expandedHeight
+    end
+    local above = cards[order[drag.a]]
+    if above.def.square then
+        maximum = math.max(0, math.min(maximum, cards[drag.id].body:GetWidth() - above.height))
+    end
     if maximum - minimum >= 1 then return minimum, maximum end
 end
 
 local function startResize(id)
-    if widthDrag then return end
-    local minimum, maximum = resizeBounds(id)
-    if not minimum then return end
+    if widthDrag or InCombatLockdown() or state.collapsed then return end
+    local drag = planResize(id)
+    if not drag then return end
+    drag.minimum, drag.maximum = resizeBounds(drag)
+    if not drag.minimum then return end
     local card = cards[id]
-    local above = cards[card.resizeAbove]
     local _, cursorY = GetCursorPosition()
-    local _, _, _, _, headerY = card.frame:GetPoint(1)
-    resizeDrag = { id = id, above = above, minimum = minimum, maximum = maximum,
-        cursorY = card.header.resizeCursorY or cursorY, scale = sidebar:GetEffectiveScale(),
-        headerY = headerY, aboveHeight = above.frame:GetHeight(), cardHeight = card.frame:GetHeight(), appliedDelta = 0 }
+    drag.cursorY = card.header.resizeCursorY or cursorY
+    drag.scale = sidebar:GetEffectiveScale()
+    drag.appliedDelta = 0
+    resizeDrag = drag
     sidebar:SetScript("OnUpdate", updateResize)
     updateResize()
 end
@@ -417,7 +516,8 @@ function hud:Layout()
         local visible = not state.collapsed and (card.def.headerless or not state.widgets[id]) and height > 0
         -- Keep a trailing footer in place if no expandable section follows the collapse.
         if index == #order and card.def.headerless then offset = offset + remaining end
-        positionCard(card, -offset, card.headerHeight + height)
+        card.y, card.height = -offset, height
+        positionCard(card, card.y, card.headerHeight + height)
         card.body:SetShown(visible)
         if card.title then
             card.title:ClearAllPoints()

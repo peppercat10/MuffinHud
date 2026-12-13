@@ -12,7 +12,7 @@ hud.config = {
     fontSize = 12,
     order = { "minimap", "objectives", "bags", "chat", "menu" },
     widgets = {
-        minimap = { localTime = true },
+        minimap = { localTime = true, minHeight = 140 },
         objectives = { height = 156, minHeight = 88 },
         chat = { height = 150, minHeight = 74, fill = true, history = 350 },
         menu = { height = 34, minHeight = 26 },
