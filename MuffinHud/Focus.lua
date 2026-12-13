@@ -1,10 +1,10 @@
 local _, hud = ...
 
--- /ToggleMuffinHud, the macro that runs it, and controller focus for the column. With Blizzard's
+-- /FocusMuffinHud, the macro that runs it, and controller focus for the column. With Blizzard's
 -- Gamepad UI on, the D-pad and face buttons are borrowed as override bindings while the column has
 -- focus. The column is never handed to Blizzard's own focus code, which gets blocked once an addon
--- frame is in it. With Gamepad UI off the command shows or hides the column.
-local macroName, macroIcon, macroBody = "MuffinHud", "INV_Drink_08", "/ToggleMuffinHud"
+-- frame is in it.
+local macroName, macroIcon, macroBody = "MuffinHud", "INV_Drink_08", "/FocusMuffinHud"
 -- A bumper press moves a header one step. Held past the delay, the header then travels at this speed.
 local headerStep, headerDelay, headerSpeed = 10, 0.35, 260
 local focused, current, highlight, proxy, keys, windowsHadFocus, holding
@@ -16,6 +16,8 @@ local waiting
 local returner
 -- Declared early, as resuming after the game is done takes focus again.
 local focus
+-- The box of shortcuts beside the column.
+local hints
 -- Set while a vendor, mailbox or trade window is open. windowKeys owns the trigger to the bags.
 local windowOpen, windowKeys
 
@@ -168,6 +170,55 @@ local function hover(button, script)
     if handler then handler(button) end
 end
 
+-- The game's picture of a button for the connected controller, or its name where there is none.
+local function glyph(pad, name)
+    local lookup = InputIconTextureSetUtility and InputIconTextureSetUtility.GetNormalActiveInputIconButtonTexture
+    if lookup then
+        local found, atlas = pcall(lookup, pad)
+        if found and type(atlas) == "string" then return "|A:" .. atlas .. ":22:22|a" end
+    end
+    return "[" .. name .. "]"
+end
+
+-- Says what the buttons do on the selected item, beside the top of the column.
+local function showHints(button)
+    local lines = {}
+    local function line(icons, text) lines[#lines + 1] = icons .. "  " .. text end
+    local confirm, other, back = glyph("PAD1", "A"), glyph("PAD3", "X"), glyph("PAD2", "B")
+    local section = sectionOf(button)
+    if section then
+        line(confirm, "Enter section")
+        line(other, hud.state.widgets[section.id] and "Expand" or "Collapse")
+        -- Nothing sits above the first section for its header to move into.
+        if section ~= hud:Sections()[1] then
+            line(glyph("PADLSHOULDER", "LB") .. " " .. glyph("PADRSHOULDER", "RB"), "Move header")
+        end
+    elseif button.muffinBinding then
+        line(confirm, "Type a message")
+    elseif button.muffinConfirm and not CursorHasItem() then
+        line(confirm, "Use item")
+        line(other, "Pick up")
+    elseif button.muffinConfirm then
+        line(confirm, "Put down")
+    elseif button.Click then
+        line(confirm, "Select")
+    end
+    line(back, inside and "Back to header" or "Back to game")
+    line(glyph("PAD4", "Y"), "Hide")
+    if windowOpen then line(glyph("PADLTRIGGER", "LT"), "Back to window") end
+
+    hints.text:SetText(table.concat(lines, "\n"))
+    hints:SetSize(hints.text:GetStringWidth() + 32, hints.text:GetStringHeight() + 28)
+    hints:ClearAllPoints()
+    -- On the side of the column that faces the game.
+    if hud:IsRight() then
+        hints:SetPoint("TOPRIGHT", column(), "TOPLEFT", -6, -6)
+    else
+        hints:SetPoint("TOPLEFT", column(), "TOPRIGHT", 6, -6)
+    end
+    hints:Show()
+end
+
 local function select(button)
     if current ~= button then
         hover(current, "OnLeave")
@@ -182,6 +233,7 @@ local function select(button)
     highlight:ClearAllPoints()
     highlight:SetAllPoints(button)
     bindClicks(button)
+    showHints(button)
     hover(button, "OnEnter")
 end
 
@@ -246,6 +298,7 @@ local function release()
     focused = false
     ClearOverrideBindings(highlight)
     highlight:Hide()
+    hints:Hide()
     hover(current, "OnLeave")
     proxy:SetAttribute("clickbutton", nil)
     waiting = nil
@@ -308,6 +361,13 @@ local function bumper(direction)
     end
 end
 
+-- Returns to the game and puts the column away. The focus macro brings it back.
+local function hide()
+    if not focused or InCombatLockdown() then return end
+    release()
+    if not hud:IsSidebarHidden() then hud:ToggleSidebar() end
+end
+
 local function key(name, pad, onClick, clicks)
     local button = CreateFrame("Button", name, UIParent)
     button:RegisterForClicks(clicks or "AnyDown")
@@ -343,13 +403,27 @@ local function build()
             return
         end
         windowsHadFocus = window
-        if CursorHasItem() ~= holding and not InCombatLockdown() then bindClicks(current) end
+        if CursorHasItem() ~= holding and not InCombatLockdown() then
+            bindClicks(current)
+            if current then showHints(current) end
+        end
         if not (current and current:IsVisible()) and not InCombatLockdown() then selectFirst() end
         if waiting and GetTime() >= waiting.at then
             hud:StartHeaderMove(waiting.id, waiting.speed)
             waiting = nil
         end
     end)
+
+    hints = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    hints:SetFrameStrata("HIGH")
+    hints:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", tile = true, tileSize = 32,
+        edgeSize = 24, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+    hints.text = hints:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hints.text:SetPoint("TOPLEFT", 16, -14)
+    hints.text:SetJustifyH("LEFT")
+    hints.text:SetSpacing(6)
+    hints:Hide()
 
     -- A secure button, so that using items and opening menus is not blocked as an addon's doing.
     proxy = CreateFrame("Button", "MuffinHudPadConfirm", UIParent, "SecureActionButtonTemplate")
@@ -363,6 +437,8 @@ local function build()
         key("MuffinHudPadLeft", "PADDLEFT", function() move("LEFT") end),
         key("MuffinHudPadRight", "PADDRIGHT", function() move("RIGHT") end),
         key("MuffinHudPadBack", "PAD2", back),
+        -- On release, so that the button is let go before it returns to the game.
+        key("MuffinHudPadHide", "PAD4", hide, "AnyUp"),
     }
     -- Bound only while a header is selected. It acts on release: entering rebinds the button, and
     -- acting on press would hand the release on to the first item and click it.
@@ -371,6 +447,10 @@ local function build()
     key("MuffinHudPadLower", "PADRSHOULDER", bumper(1))
     MuffinHudPadRaise:RegisterForClicks("AnyDown", "AnyUp")
     MuffinHudPadLower:RegisterForClicks("AnyDown", "AnyUp")
+    -- Collapsing or expanding changes what the header's button will do next.
+    hooksecurefunc(hud, "ToggleWidget", function()
+        if focused and current then showHints(current) end
+    end)
     -- Hidden by the rail or /muffinhud while focused.
     column():HookScript("OnHide", release)
 end
@@ -389,24 +469,14 @@ function focus()
     selectFirst()
 end
 
-local function toggle()
-    if not (hud.state and column()) then return end
-    if not gamepadEnabled() then
-        hud:ToggleSidebar()
-        return
-    end
+-- Shows the column if it is hidden and gives it controller focus.
+local function focusColumn()
+    if not (hud.state and column()) or focused or not gamepadEnabled() then return end
+    if hud:IsSidebarHidden() then hud:ToggleSidebar() end
     if InCombatLockdown() then
         UIErrorsFrame:AddMessage("MuffinHud cannot take controller focus in combat.", 1, 0.3, 0.3)
-        -- Opening it still works. The column appears when combat ends.
-        if hud:IsSidebarHidden() then hud:ToggleSidebar() end
         return
     end
-    if focused then
-        release()
-        hud:ToggleSidebar()
-        return
-    end
-    if hud:IsSidebarHidden() then hud:ToggleSidebar() end
     focus()
 end
 
@@ -464,14 +534,20 @@ function hud:SetBagWindow(open)
     C_Timer.After(0.1, bindWindowKey)
 end
 
-SLASH_TOGGLEMUFFINHUD1 = "/togglemuffinhud"
-SlashCmdList.TOGGLEMUFFINHUD = toggle
+SLASH_FOCUSMUFFINHUD1 = "/focusmuffinhud"
+SlashCmdList.FOCUSMUFFINHUD = focusColumn
 
--- Makes the macro for the player to drag onto a button. An existing one is left as the player has it.
+-- Makes the macro for the player to drag onto a button. An existing one is left as the player has it,
+-- apart from one still running the command's old name.
 local function createMacro()
-    if not (CreateMacro and GetMacroIndexByName) or GetMacroIndexByName(macroName) ~= 0 then return end
-    if GetNumMacros() >= (MAX_ACCOUNT_MACROS or 120) then return end
-    CreateMacro(macroName, macroIcon, macroBody)
+    if not (CreateMacro and GetMacroIndexByName) then return end
+    local index = GetMacroIndexByName(macroName)
+    if index ~= 0 then
+        local body = GetMacroBody and GetMacroBody(index)
+        if body and body:match("^/ToggleMuffinHud%s*$") then EditMacro(index, nil, nil, macroBody) end
+    elseif GetNumMacros() < (MAX_ACCOUNT_MACROS or 120) then
+        CreateMacro(macroName, macroIcon, macroBody)
+    end
 end
 
 local events = CreateFrame("Frame")
