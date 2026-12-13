@@ -38,6 +38,7 @@ end
 
 local function setTabStyle(view, selected)
     view.strip:SetShown(selected or view.unread)
+    view.strip:SetHeight(selected and 3 or 1) -- Unread tabs keep a thin line, so only the selected one is heavy.
     view.button.label:SetTextColor(unpack((selected or view.unread) and theme.accent or theme.muted))
     view.background:SetShown(selected)
 end
@@ -84,10 +85,11 @@ local function makeLineView(card, tab, index, options)
     local button = hud:Button(card.body, tab.name, function() selectTab(card, tab.key) end)
     button:SetHeight(22)
     local strip = hud:Tint(button, theme.accent, "ARTWORK")
-    strip:SetPoint("BOTTOMLEFT", 7, 0)
-    strip:SetPoint("BOTTOMRIGHT", -7, 0)
+    strip:SetPoint("BOTTOMLEFT", 2, 0)
+    strip:SetPoint("BOTTOMRIGHT", -2, 0)
     strip:SetHeight(1)
-    local background = hud:Tint(button, theme.header)
+    local r, g, b = unpack(theme.accent)
+    local background = hud:Tint(button, { r, g, b, 0.24 })
     background:SetAllPoints()
     card.views[tab.key] = { messages = messages, button = button, strip = strip, background = background, index = index }
 end
