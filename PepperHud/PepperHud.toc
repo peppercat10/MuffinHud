@@ -3,7 +3,6 @@
 ## Notes: A widescreen sidebar for WoW Forever.
 ## Version: 0.1.19
 ## SavedVariablesPerCharacter: PepperHudState
-## OptionalDeps: Bartender4, ForeverChat, JTS_QuestTracker
 
 Config.lua
 Core.lua
