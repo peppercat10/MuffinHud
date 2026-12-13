@@ -27,6 +27,7 @@ hud.config = {
         text = { 0.89, 0.92, 0.96, 1 },
         muted = { 0.61, 0.67, 0.74, 1 },
         accent = { 0.42, 0.78, 0.73, 1 },
+        rail = { 0, 0, 0, 1 }, -- The strip on the screen edge.
     },
     -- The scheme used until the player picks one.
     defaultScheme = "default",
@@ -34,6 +35,18 @@ hud.config = {
     -- theme above as it stands.
     schemes = {
         modern = {},
+        -- The game world shows through. Headers, borders and the edge rail keep a little shade so
+        -- that they can still be seen and clicked.
+        transparent = {
+            column = { 0, 0, 0, 0 },
+            panel = { 0, 0, 0, 0 },
+            header = { 0, 0, 0, 0.35 },
+            border = { 1, 1, 1, 0.18 },
+            rail = { 0, 0, 0, 0.5 },
+            chat = { 0.18, 0.18, 0.18, 0.55 }, -- Behind the chat and its tabs, to keep it readable.
+            text = { 1, 1, 1, 1 },
+            muted = { 0.85, 0.85, 0.85, 1 },
+        },
         oled = {
             column = { 0, 0, 0, 1 },
             panel = { 0, 0, 0, 1 },

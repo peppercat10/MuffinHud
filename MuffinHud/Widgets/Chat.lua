@@ -158,8 +158,13 @@ local function adoptEditBox(card, box)
         hud:OpenWidget("chat")
         self:SetFrameStrata("DIALOG")
         self:SetAlpha(1)
+        -- The prompt under the box would show through it. Faded, so that it stays where it is.
+        card.input:SetAlpha(0)
     end)
-    box:HookScript("OnEditFocusLost", function(self) self:SetAlpha(0) end)
+    box:HookScript("OnEditFocusLost", function(self)
+        self:SetAlpha(0)
+        card.input:SetAlpha(1)
+    end)
     if not box:HasFocus() then box:SetAlpha(0) end
 end
 
@@ -172,6 +177,8 @@ local function create(card, options)
     local setCVar = (C_CVar and C_CVar.SetCVar) or SetCVar
     if setCVar then setCVar("whisperMode", "inline") end
     card.views, card.editBoxes = {}, {}
+    -- A scheme whose sections are clear may still shade the chat.
+    if theme.chat then hud:Tint(card.body, theme.chat):SetAllPoints() end
     for i, tab in ipairs(tabs) do makeLineView(card, tab, i, options) end
     selectTab(card, "general")
     local input = hud:Button(card.body, "Enter to chat", function()
@@ -181,6 +188,7 @@ local function create(card, options)
     input:SetPoint("BOTTOMLEFT", 5, 1)
     input:SetPoint("BOTTOMRIGHT", -5, 1)
     input:SetHeight(21)
+    card.input = input
     -- A controller opens chat with the game's own command. Opening it from here would count as the
     -- addon's doing and be blocked. Afterwards the controller returns to the tab being read.
     input.muffinBinding = "OPENCHAT"

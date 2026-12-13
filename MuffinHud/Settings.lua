@@ -194,7 +194,8 @@ function hud:SetupSettings(state)
     -- Colors are read as things are built, so a new scheme applies on reload.
     local defaultScheme = self.config.defaultScheme
     self:AddSettingDropdown(category, "colorScheme", "Color scheme", defaultScheme,
-        { { "default", "Default" }, { "modern", "Modern" }, { "oled", "OLED" } },
+        { { "default", "Default" }, { "modern", "Modern" }, { "oled", "OLED" },
+            { "transparent", "Transparent" } },
         function() return self.config.schemes[state.colorScheme] and state.colorScheme or defaultScheme end,
         function(scheme) state.colorScheme = scheme end)
     local smallest, largest, textSize = self:TextSizeRange()
