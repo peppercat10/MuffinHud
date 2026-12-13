@@ -88,6 +88,52 @@ local function makeLineView(card, tab, index, options)
     card.views[tab.key] = { messages = messages, button = button, strip = strip, background = background, index = index }
 end
 
+-- Keeps the game's edit box over the widget's input row. The game re-anchors it, so this runs again after that.
+local function dockEditBox(card, box)
+    if box.pepperDocking then return end
+    box.pepperDocking = true
+    box:ClearAllPoints()
+    box:SetPoint("BOTTOMLEFT", card.body, "BOTTOMLEFT", 5, 1)
+    box:SetPoint("BOTTOMRIGHT", card.body, "BOTTOMRIGHT", -5, 1)
+    box:SetHeight(inputInset - 2)
+    box.pepperDocking = false
+end
+
+local function skinEditBox(box)
+    local name = box:GetName()
+    for _, part in ipairs({ "Left", "Right", "Mid", "FocusLeft", "FocusRight", "FocusMid" }) do
+        local texture = name and _G[name .. part]
+        if texture then texture:SetAlpha(0) end
+    end
+    for _, key in ipairs({ "focusLeft", "focusRight", "focusMid" }) do
+        if box[key] then box[key]:SetAlpha(0) end
+    end
+    hud:Tint(box, theme.border):SetAllPoints()
+    local background = hud:Tint(box, theme.header, "BORDER")
+    background:SetPoint("TOPLEFT", 1, -1)
+    background:SetPoint("BOTTOMRIGHT", -1, 1)
+end
+
+local function adoptEditBox(card, box)
+    card.editBoxes[box] = true
+    -- The game still owns typing, channel selection, sending and slash commands.
+    if box:GetParent() ~= UIParent then box:SetParent(UIParent) end
+    skinEditBox(box)
+    dockEditBox(card, box)
+    hooksecurefunc(box, "SetPoint", function() dockEditBox(card, box) end)
+    -- The "im" chat style leaves an idle box shown, so only show it while it has focus.
+    box:HookScript("OnShow", function(self)
+        if not self:HasFocus() then self:SetAlpha(0) end
+    end)
+    box:HookScript("OnEditFocusGained", function(self)
+        hud:OpenWidget("chat")
+        self:SetFrameStrata("DIALOG")
+        self:SetAlpha(1)
+    end)
+    box:HookScript("OnEditFocusLost", function(self) self:SetAlpha(0) end)
+    if not box:HasFocus() then box:SetAlpha(0) end
+end
+
 local function create(card, options)
     if not ChatFrame1 then
         hud:Hint(card.body, "Chat unavailable")
@@ -148,16 +194,7 @@ local function create(card, options)
         adopted[source] = true
         local name = source:GetName()
         local box = source.editBox or (name and _G[name .. "EditBox"])
-        if box and not card.editBoxes[box] then
-            card.editBoxes[box] = true
-            -- The game still owns typing, channel selection, sending and slash commands.
-            if box:GetParent() ~= UIParent then box:SetParent(UIParent) end
-            box:HookScript("OnShow", function()
-                hud:OpenWidget("chat")
-                input:Hide()
-            end)
-            box:HookScript("OnHide", function() input:Show() end)
-        end
+        if box and not card.editBoxes[box] then adoptEditBox(card, box) end
         hooksecurefunc(source, "AddMessage", capture)
         for _, nameOfMethod in ipairs({ "TransformMessages", "RemoveMessagesByPredicate" }) do
             if source[nameOfMethod] then
@@ -210,11 +247,7 @@ local function layout(card, visible)
         view.button:SetPoint("TOPLEFT", card.body, "TOPLEFT", 6 + (view.index - 1) * width, 0)
         view.button:SetWidth(width)
     end
-    for box in pairs(card.editBoxes) do
-        box:ClearAllPoints()
-        box:SetPoint("BOTTOMLEFT", card.body, "BOTTOMLEFT", 4, 0)
-        box:SetPoint("BOTTOMRIGHT", card.body, "BOTTOMRIGHT", -4, 0)
-    end
+    for box in pairs(card.editBoxes) do dockEditBox(card, box) end
 end
 
 hud:Register("chat", {
