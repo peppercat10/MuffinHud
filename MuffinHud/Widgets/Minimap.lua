@@ -5,7 +5,6 @@ local squareMask = "Interface\\ChatFrame\\ChatFrameBackground"
 local function createClock(card, options)
     local clock = hud:Label(card.header, "")
     card.clock = clock
-    clock:SetPoint("CENTER", card.header, "CENTER")
     clock:SetTextColor(unpack(theme.accent))
     local function updateClock()
         if options.localTime then
@@ -151,6 +150,7 @@ local function layout(card, visible)
     button:SetSize(width, height)
     -- The mug stays square inside the rim.
     button.icon:SetSize(height - 4, height - 4)
+    hud:PlaceHeaderNumber(card.clock, card.header)
     hud:PlaceHeaderItem(button, card.header)
     if card.trackingSlot then hud:PlaceHeaderItem(card.trackingSlot, card.header, button) end
     local map = card.map

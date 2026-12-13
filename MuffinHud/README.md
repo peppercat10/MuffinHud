@@ -1,6 +1,6 @@
 # MuffinHud
 
-MuffinHud puts a borderless square minimap, a tracked quest list, the combined bag and a footer of menu icons in a dark sidebar. The map fills the sidebar's inner width. Scroll over it to zoom or open Blizzard's tracking dropdown in the header. The rum icon beside it, at the screen edge end, opens MuffinHud's settings and closes them if they are already showing. The clock sits in the middle. Its chat panel has General, Whispers, Guild, and Trade/LFG tabs and has WoW's chat input docked inside it.
+MuffinHud puts a borderless square minimap, a tracked quest list, the combined bag and a footer of menu icons in a dark sidebar. The map fills the sidebar's inner width. Scroll over it to zoom or open Blizzard's tracking dropdown in the header. The rum icon beside it, at the screen edge end, opens MuffinHud's settings and closes them if they are already showing. Each section header has its name in the middle, with numbers such as the clock and bag slots at the end facing the game, and buttons at the screen edge end. Its chat panel has General, Whispers, Guild, and Trade/LFG tabs and has WoW's chat input docked inside it.
 
 General shows everything except Trade/LFG, and Guild shows guild and officer chat. MuffinHud sets the game's **New Whispers** option to in-line so that whispers reach the Whispers tab. The option stays that way if you disable the addon; change it back in the game's Social settings.
 
@@ -9,7 +9,7 @@ General shows everything except Trade/LFG, and Guild shows guild and officer cha
 1. Copy the `MuffinHud` folder into `World of Warcraft\_forever_\Interface\AddOns`. Check that `MuffinHud.toc` is directly inside `AddOns\MuffinHud`.
 2. Restart WoW and enable MuffinHud on the character selection screen.
 
-With RestedXP installed, a **Guide** section shows the bars for your current steps and hides the rest of RestedXP's window. The bars take MuffinHud's color scheme. Scroll to read long steps, and use the gear in the header for RestedXP's guide menu. **Bar size** under **Guide** in the settings scales the bars. It works with RestedXP's classic window, not its beta interface.
+With RestedXP installed, a **RestedXP** section shows the bars for your current steps and hides the rest of RestedXP's window. The bars take MuffinHud's color scheme. Scroll to read long steps, and use the gear in the header for RestedXP's guide menu. **Bar size** under **RestedXP** in the settings scales the bars. It works with RestedXP's classic window, not its beta interface.
 
 Scroll over **Objectives** to see more tracked quests and their progress. Click a quest title to open its details in the world map.
 

@@ -103,7 +103,16 @@ function hud:SetHeaderHeight(height)
     self:Layout()
 end
 
--- Header items start at the screen edge end and run inward, so the two column sides mirror.
+-- Headers center their title. Numbers sit at the end facing the game and clickable things at the screen
+-- edge end, so the two column sides mirror.
+function hud:PlaceHeaderNumber(item, header)
+    local onRight = self:IsRight()
+    local near = onRight and "LEFT" or "RIGHT"
+    item:ClearAllPoints()
+    item:SetPoint(near, header, near, onRight and config.inset or -config.inset, 0)
+end
+
+-- Clickable items start at the screen edge end and run inward.
 function hud:PlaceHeaderItem(item, header, after)
     local onRight = self:IsRight()
     local near, far = onRight and "RIGHT" or "LEFT", onRight and "LEFT" or "RIGHT"
@@ -186,6 +195,7 @@ local function makeCard(id, definition)
     border:SetHeight(1)
     body:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
     body:SetPoint("BOTTOMRIGHT")
+    hud:Label(header, definition.title):SetPoint("CENTER")
     local card = { frame = frame, header = header, body = body, def = definition,
         headerHeight = config.headerHeight }
     return card

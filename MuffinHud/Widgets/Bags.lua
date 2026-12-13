@@ -333,7 +333,6 @@ local function create(card)
     card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
     createSortButton(card)
     card.capacity = hud:Label(card.header, "", true)
-    card.capacity:SetPoint("CENTER", card.header, "CENTER")
     card.scrollTrack = hud:Tint(card.body, theme.border, "ARTWORK")
     card.scrollTrack:SetWidth(3)
     card.scrollThumb = hud:Tint(card.body, theme.accent, "OVERLAY")
@@ -429,7 +428,10 @@ hud:Register("bags", {
             updateSortButton(card)
         end
         if card.sort then hud:PlaceHeaderItem(card.sort, card.header) end
-        if card.capacity then updateCapacity(card) end
+        if card.capacity then
+            hud:PlaceHeaderNumber(card.capacity, card.header)
+            updateCapacity(card)
+        end
         if card.scroll then
             placeViewport(card)
             if visible then requestArrange(card) end

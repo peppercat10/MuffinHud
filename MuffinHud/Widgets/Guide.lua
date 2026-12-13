@@ -188,7 +188,7 @@ local function layout(card, visible)
 end
 
 hud:Register("guide", {
-    title = "Guide",
+    title = "RestedXP",
     minBodyHeight = function() return 60 end,
     create = create,
     layout = layout,
