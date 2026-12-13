@@ -101,7 +101,37 @@ local function wheelZoom(map, delta)
     map:SetZoom(math.max(0, math.min(last, zoom + (delta > 0 and 1 or -1))))
 end
 
+-- Who holds the zone, in the game's own colors.
+local territoryColors = {
+    friendly = { 0.1, 1, 0.1 },
+    contested = { 1, 0.7, 0 },
+    hostile = { 1, 0.15, 0.15 },
+    arena = { 1, 0.15, 0.15 },
+    combat = { 1, 0.15, 0.15 },
+    sanctuary = { 0.41, 0.8, 0.94 },
+}
+
+-- The header names the zone the player is in, in place of the section's title.
+local function updateZone(card)
+    local zone = GetZoneText and GetZoneText()
+    card.title:SetText(zone and zone ~= "" and zone or card.def.title)
+    local territory = (C_PvP and C_PvP.GetZonePVPInfo or GetZonePVPInfo)
+    local color = territory and territoryColors[territory() or ""]
+    card.title:SetTextColor(unpack(color or hud.config.theme.text))
+end
+
+local function createZone(card)
+    card.title:SetWordWrap(false)
+    local events = CreateFrame("Frame")
+    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED_INDOORS" }) do
+        events:RegisterEvent(event)
+    end
+    events:SetScript("OnEvent", function() updateZone(card) end)
+    updateZone(card)
+end
+
 local function create(card, options)
+    createZone(card)
     createClock(card, options)
     createTracking(card)
     createSettingsButton(card)
@@ -153,6 +183,8 @@ local function layout(card, visible)
     hud:PlaceHeaderNumber(card.clock, card.header)
     hud:PlaceHeaderItem(button, card.header)
     if card.trackingSlot then hud:PlaceHeaderItem(card.trackingSlot, card.header, button) end
+    -- A long zone name is cut off before it reaches the buttons. It stays centered.
+    card.title:SetWidth(math.max(1, card.header:GetWidth() - 2 * (2 * width + 12)))
     local map = card.map
     if not map then return end
     if map:GetParent() ~= card.body then map:SetParent(card.body) end

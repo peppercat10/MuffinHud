@@ -195,9 +195,10 @@ local function makeCard(id, definition)
     border:SetHeight(1)
     body:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
     body:SetPoint("BOTTOMRIGHT")
-    hud:Label(header, definition.title):SetPoint("CENTER")
+    local title = hud:Label(header, definition.title)
+    title:SetPoint("CENTER")
     local card = { id = id, frame = frame, header = header, body = body, def = definition,
-        headerHeight = config.headerHeight }
+        headerHeight = config.headerHeight, title = title }
     return card
 end
 
