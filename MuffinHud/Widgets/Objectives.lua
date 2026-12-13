@@ -7,6 +7,20 @@ local events = {
     "QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_DATA_LOAD_RESULT",
 }
 
+local smallestFont, largestFont = 8, 24
+
+local function defaultFontSize()
+    local options = hud.config.widgets.objectives
+    return options and options.fontSize or hud.config.fontSize
+end
+
+-- The size in use for quest titles ("questTitleSize") or what sits under them ("questTextSize").
+local function fontSize(key)
+    local size = hud.state and hud.state[key]
+    if type(size) ~= "number" then return defaultFontSize() end
+    return math.max(smallestFont, math.min(largestFont, size))
+end
+
 local function valueOfType(value, expected)
     if not isSecret(value) and type(value) == expected then return value end
 end
@@ -58,7 +72,7 @@ local function openQuest(row)
     if QuestMapFrame_OpenToQuestDetails then QuestMapFrame_OpenToQuestDetails(row.questID) end
 end
 
-local function makeRow(canvas, fontSize)
+local function makeRow(canvas)
     local row = CreateFrame("Button", nil, canvas)
     row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     row:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.06)
@@ -69,7 +83,6 @@ local function makeRow(canvas, fontSize)
     row.details = hud:Label(row, "", true)
     row.details:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -2)
     for _, label in ipairs({ row.title, row.details }) do
-        hud:UseBodyFont(label, fontSize)
         label:SetWordWrap(true)
         label:SetSpacing(2)
     end
@@ -85,6 +98,12 @@ local function setScroll(scroll, position)
     scroll:SetVerticalScroll(math.max(0, math.min(range, position)))
 end
 
+local function setFontSize(label, size)
+    if label.fontSize == size then return end
+    hud:UseBodyFont(label, size)
+    label.fontSize = size
+end
+
 local function refresh(card)
     local scroll, canvas = card.scroll, card.canvas
     local width = scroll:GetWidth()
@@ -96,14 +115,18 @@ local function refresh(card)
     card.empty:SetPoint(onRight and "TOPRIGHT" or "TOPLEFT", onRight and -9 or 9, -8)
     local count = valueOfType(questLog.GetNumQuestWatches(), "number") or 0
     local rowCount, y = 0, 0
+    local titleSize, textSize = fontSize("questTitleSize"), fontSize("questTextSize")
+    setFontSize(card.empty, textSize)
     for index = 1, count do
         local questID = valueOfType(questLog.GetQuestIDForQuestWatchIndex(index), "number")
         local title = questID and valueOfType(questLog.GetTitleForQuestID(questID), "string")
         if title and title ~= "" then
             rowCount = rowCount + 1
-            local row = card.rows[rowCount] or makeRow(canvas, card.fontSize)
+            local row = card.rows[rowCount] or makeRow(canvas)
             card.rows[rowCount] = row
             row.questID = questID
+            setFontSize(row.title, titleSize)
+            setFontSize(row.details, textSize)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, -y)
             row:SetWidth(width)
@@ -134,7 +157,7 @@ local function refresh(card)
     setScroll(scroll, scroll:GetVerticalScroll())
 end
 
-local function create(card, options)
+local function create(card)
     if not questLog or not questLog.GetQuestIDForQuestWatchIndex then
         hud:Hint(card.body, "Tracked quest data unavailable")
         return
@@ -162,10 +185,8 @@ local function create(card, options)
     end)
 
     card.scroll, card.canvas, card.rows = scroll, canvas, {}
-    card.fontSize = options.fontSize
     card.accent = CreateColor(unpack(theme.accent))
     card.empty = hud:Label(card.body, "", true)
-    hud:UseBodyFont(card.empty, card.fontSize)
     local listener = CreateFrame("Frame")
     local scheduled
     for _, event in ipairs(events) do listener:RegisterEvent(event) end
@@ -186,10 +207,24 @@ end
 
 hud:Register("objectives", {
     title = "Objectives",
-    minBodyHeight = function(_, options)
+    minBodyHeight = function()
         -- Scroll insets (5), quest row padding (11), and title-to-objective gap (2).
-        return 18 + 2 * (options.fontSize or hud.config.fontSize)
+        return 18 + fontSize("questTitleSize") + fontSize("questTextSize")
     end,
     create = create,
     layout = layout,
+    settings = function(page, state)
+        for _, setting in ipairs({
+            { "questTitleSize", "Title font size" },
+            { "questTextSize", "Description font size" },
+        }) do
+            local key = setting[1]
+            hud:AddSettingSlider(page, key, setting[2], defaultFontSize(), smallestFont, largestFont,
+                function() return fontSize(key) end,
+                function(size)
+                    state[key] = size
+                    hud:Layout()
+                end)
+        end
+    end,
 })

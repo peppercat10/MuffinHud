@@ -1,54 +1,27 @@
 local addonName, hud = ...
 
--- MuffinHud's pages under Settings -> AddOns. They are canvas pages, so the titles and controls are ours to draw.
+-- MuffinHud's page under Settings -> AddOns, built from the game's own settings rows.
 local getMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
-local category, general, generalCategory
-local panels = {}
+local category, layout
 
-local function makePanel()
-    local panel = CreateFrame("Frame")
-    panel:Hide()
-    panels[#panels + 1] = panel
-
-    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 10, -15)
-    title:SetText("MuffinHud - v" .. (getMetadata(addonName, "Version") or "?"))
-
-    local icon = panel:CreateTexture(nil, "ARTWORK")
-    icon:SetTexture("Interface\\Icons\\INV_Drink_08")
-    icon:SetSize(40, 40)
-    icon:SetPoint("TOPRIGHT", -5, -5)
-    return panel
+-- A title over the rows added after it.
+local function addTitle(text)
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text))
 end
 
--- Adds a category under MuffinHud and returns its page. Controls go below the title.
-function hud:AddSettingsPage(name)
-    if not category then return end
-    local panel = makePanel()
-    local subcategory = Settings.RegisterCanvasLayoutSubcategory(category, panel, name)
-    return panel, subcategory
-end
-
-if Settings and Settings.RegisterCanvasLayoutCategory then
-    local root = makePanel()
-    local hint = root:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    hint:SetPoint("TOPLEFT", 10, -68)
-    hint:SetText("Choose a category under MuffinHud in the list on the left.")
-
-    category = Settings.RegisterCanvasLayoutCategory(root, "MuffinHud")
+if Settings and Settings.RegisterVerticalLayoutCategory then
+    category, layout = Settings.RegisterVerticalLayoutCategory("MuffinHud")
+    addTitle("|TInterface\\Icons\\INV_Drink_08:18|t  Version " .. (getMetadata(addonName, "Version") or "?"))
     Settings.RegisterAddOnCategory(category)
-    -- Registered here so that General stays first in the list.
-    general, generalCategory = hud:AddSettingsPage("General")
 end
 
 local function showingOurPage()
-    for _, panel in ipairs(panels) do
-        if panel:IsVisible() then return true end
-    end
-    return false
+    if not (SettingsPanel and SettingsPanel:IsShown()) then return false end
+    local current = SettingsPanel:GetCurrentCategory()
+    return current ~= nil and current:GetID() == category:GetID()
 end
 
--- Opens MuffinHud's settings, or closes the window if one of its pages is already up.
+-- Opens MuffinHud's settings, or closes the window if they are already up.
 function hud:ToggleSettings()
     if not category then return end
     -- The game does not let addons open or close this window during combat.
@@ -61,88 +34,85 @@ function hud:ToggleSettings()
         return
     end
     Settings.OpenToCategory(category:GetID())
-    -- Then on to General, leaving the main page up if the client cannot select a subcategory.
-    if generalCategory then Settings.OpenToCategory(generalCategory:GetID()) end
 end
 
--- Settings sit in numbered rows below the title: the name on the left, the control beside it.
-local controlX = 150 -- Just past the longest setting name.
-local function rowCenter(row)
-    return -74 - (row - 1) * 36
+-- Puts Reload UI beside the Defaults button in the window's header, on MuffinHud's page only.
+local function addReloadButton()
+    local list = SettingsPanel and SettingsPanel.Container and SettingsPanel.Container.SettingsList
+    local defaults = list and list.Header and list.Header.DefaultsButton
+    if not defaults then return end
+    -- A child of Defaults, so it also leaves while the window shows search results.
+    local reload = CreateFrame("Button", nil, defaults, "UIPanelButtonTemplate")
+    reload:SetSize(defaults:GetWidth(), defaults:GetHeight())
+    reload:SetPoint("RIGHT", defaults, "LEFT", -8, 0)
+    reload:SetText("Reload UI")
+    reload:SetScript("OnClick", function() ReloadUI() end)
+    reload:SetShown(showingOurPage())
+    EventRegistry:RegisterCallback("Settings.CategoryChanged", function(_, shown)
+        reload:SetShown(shown ~= nil and shown:GetID() == category:GetID())
+    end, reload)
 end
 
-local function addLabel(page, row, text)
-    local label = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    label:SetPoint("LEFT", page, "TOPLEFT", 10, rowCenter(row))
-    label:SetText(text)
+-- A setting whose value lives behind get and set, so the game never holds a stale copy.
+local function register(page, key, name, default, varType, get, set)
+    local proxy = setmetatable({}, {
+        __index = function() return get() end,
+        __newindex = function(_, _, value) set(value) end,
+    })
+    return Settings.RegisterAddOnSetting(page, "MuffinHud_" .. key, key, proxy, varType, name, default)
 end
 
 -- choices is a list of { value, text } pairs.
-function hud:AddSettingDropdown(page, row, name, choices, get, set)
-    addLabel(page, row, name)
-    local dropdown = CreateFrame("DropdownButton", nil, page, "WowStyle1DropdownTemplate")
-    dropdown:SetPoint("LEFT", page, "TOPLEFT", controlX, rowCenter(row))
-    dropdown:SetWidth(160)
-    local function isSelected(value)
-        return get() == value
-    end
-    dropdown:SetupMenu(function(_, menu)
-        for _, choice in ipairs(choices) do
-            menu:CreateRadio(choice[2], isSelected, set, choice[1])
-        end
+function hud:AddSettingDropdown(page, key, name, default, choices, get, set)
+    local setting = register(page, key, name, default, Settings.VarType.String, get, set)
+    Settings.CreateDropdown(page, setting, function()
+        local options = Settings.CreateControlTextContainer()
+        for _, choice in ipairs(choices) do options:Add(choice[1], choice[2]) end
+        return options:GetData()
     end)
 end
 
-function hud:AddSettingCheckbox(page, row, name, get, set)
-    addLabel(page, row, name)
-    local box = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
-    box:SetSize(26, 26)
-    box:SetPoint("LEFT", page, "TOPLEFT", controlX - 2, rowCenter(row))
-    box:SetScript("OnShow", function(self) self:SetChecked(get()) end)
-    box:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
-    box:SetChecked(get())
-    return box
+function hud:AddSettingCheckbox(page, key, name, default, get, set)
+    Settings.CreateCheckbox(page, register(page, key, name, default, Settings.VarType.Boolean, get, set))
 end
 
--- A whole-number setting: drag the slider or type in the box. get returns the number in use.
--- set receives nil when the box is left empty, which means "go back to the default".
-function hud:AddSettingSlider(page, row, name, minimum, maximum, get, set)
-    addLabel(page, row, name)
-    local slider = CreateFrame("Slider", nil, page, "BackdropTemplate")
-    slider:SetOrientation("HORIZONTAL")
-    slider:SetSize(160, 17)
-    slider:SetPoint("LEFT", page, "TOPLEFT", controlX, rowCenter(row))
-    slider:SetBackdrop({
-        bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
-        edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
-        tile = true, tileSize = 8, edgeSize = 8,
-        insets = { left = 3, right = 3, top = 6, bottom = 6 },
-    })
-    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-    slider:SetMinMaxValues(minimum, maximum)
-    slider:SetValueStep(1)
-    slider:SetObeyStepOnDrag(true)
+-- The game has no slider row with a box to type in, so this row is ours (Settings.xml).
+-- It borrows the game's slider and input box, and no code of Blizzard's row templates.
+MuffinHudSliderRowMixin = {}
+local SliderRow = MuffinHudSliderRowMixin
 
-    local box = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+local function showValue(row)
+    local value = row.data.setting:GetValue()
+    row.updating = true
+    row.slider:SetValue(value)
+    row.updating = false
+    row.box:SetText(tostring(value))
+    row.box:SetCursorPosition(0)
+end
+
+local function buildSliderRow(row)
+    -- Label and control sit where the game's rows put theirs.
+    row.Text:SetPoint("LEFT", row, "LEFT", 37, 0)
+    row.Text:SetPoint("RIGHT", row, "CENTER", -85, 0)
+
+    local slider = CreateFrame("Frame", nil, row, "MinimalSliderWithSteppersTemplate")
+    slider:SetPoint("LEFT", row, "CENTER", -80, 0)
+    slider:SetWidth(200)
+    slider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value)
+        if row.updating then return end
+        value = math.floor(value + 0.5)
+        row.box:SetText(tostring(value))
+        if value ~= row.data.setting:GetValue() then row.data.setting:SetValue(value) end
+    end, row)
+
+    local box = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
     box:SetSize(40, 20)
-    box:SetPoint("LEFT", slider, "RIGHT", 16, 0)
+    box:SetPoint("LEFT", slider, "RIGHT", 14, 0)
     box:SetAutoFocus(false)
     box:SetNumeric(true)
     box:SetMaxLetters(3)
     box:SetJustifyH("CENTER")
 
-    local function refresh()
-        local value = get()
-        slider:SetValue(value)
-        box:SetText(tostring(value))
-        box:SetCursorPosition(0)
-    end
-    slider:SetScript("OnValueChanged", function(_, value, userInput)
-        if not userInput then return end
-        value = math.floor(value + 0.5)
-        box:SetText(tostring(value))
-        if value ~= get() then set(value) end
-    end)
     -- Typed numbers apply on Enter or on clicking away. Escape discards them.
     local discard
     box:SetScript("OnEnterPressed", box.ClearFocus)
@@ -152,57 +122,81 @@ function hud:AddSettingSlider(page, row, name, minimum, maximum, get, set)
     end)
     box:SetScript("OnEditFocusLost", function(self)
         self:HighlightText(0, 0)
-        local text = self:GetText()
+        local data, text = row.data, self:GetText()
         local typed = tonumber(text)
         if not discard then
             if text == "" then
-                set(nil)
-            elseif typed and typed ~= get() then
-                set(math.max(minimum, math.min(maximum, typed)))
+                data.clear()
+            elseif typed then
+                data.setting:SetValue(math.max(data.minimum, math.min(data.maximum, typed)))
             end
         end
         discard = false
-        refresh()
+        showValue(row)
     end)
-    page:HookScript("OnShow", refresh)
-    refresh()
+
+    row.slider, row.box = slider, box
+    row.callbacks = Settings.CreateCallbackHandleContainer()
 end
 
--- Gives a section its own page. The page exists even while the section is off, so it can be turned on again.
-function hud:AddWidgetSettings(id, definition, state)
-    local page = self:AddSettingsPage(definition.title)
-    if not page then return end
+function SliderRow:Init(initializer)
+    if not self.slider then buildSliderRow(self) end
+    local data = initializer.data
+    self.data = data
+    self.Text:SetText(data.name)
+    self.updating = true
+    self.slider:Init(data.setting:GetValue(), data.minimum, data.maximum, data.maximum - data.minimum, {})
+    self.updating = false
+    showValue(self)
+    -- Follow changes made elsewhere, such as the Defaults button.
+    self.callbacks:SetOnValueChangedCallback(data.setting:GetVariable(), showValue, self)
+end
 
-    local loaded = not state.disabled[id]
-    local reload = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-    reload:SetSize(100, 22)
-    reload:SetPoint("LEFT", page, "TOPLEFT", controlX + 34, rowCenter(1))
-    reload:SetText("Reload UI")
-    reload:SetScript("OnClick", function() ReloadUI() end)
-    reload:Hide()
+-- The list is done with this row and may hand it to another setting.
+function SliderRow:Release()
+    self.box:ClearFocus()
+    self.callbacks:Unregister()
+end
+
+-- A whole-number setting: drag the slider or type in the box. get returns the number in use.
+-- set receives nil when the box is left empty, which means "go back to the default".
+function hud:AddSettingSlider(page, key, name, default, minimum, maximum, get, set)
+    local setting = register(page, key, name, default, Settings.VarType.Number, get, set)
+    layout:AddInitializer(Settings.CreateElementInitializer("MuffinHudSliderRowTemplate", {
+        name = name, setting = setting, minimum = minimum, maximum = maximum,
+        clear = function() set(nil) end,
+    }))
+end
+
+-- Gives a section its own title and rows. They are there even while the section is off, to turn it on again.
+function hud:AddWidgetSettings(id, definition, state)
+    if not category then return end
+    addTitle(definition.title)
     -- Sections take over parts of the game's interface when they load, so this applies on reload.
-    self:AddSettingCheckbox(page, 1, "Enabled", function() return not state.disabled[id] end, function(enabled)
-        state.disabled[id] = not enabled or nil
-        reload:SetShown(enabled ~= loaded)
-    end)
-    definition.settings(page, state, 2)
+    self:AddSettingCheckbox(category, "enabled_" .. id, "Enabled", true,
+        function() return not state.disabled[id] end,
+        function(enabled) state.disabled[id] = not enabled or nil end)
+    definition.settings(category, state)
 end
 
 -- Core calls this once the saved state has loaded, because each control reads and writes that table.
 function hud:SetupSettings(state)
-    if not general then return end
-    self:AddSettingDropdown(general, 1, "Column side", { { "LEFT", "Left" }, { "RIGHT", "Right" } },
+    if not category then return end
+    addReloadButton()
+    addTitle("General")
+    self:AddSettingDropdown(category, "side", "Column side", self.defaultSide,
+        { { "LEFT", "Left" }, { "RIGHT", "Right" } },
         function() return state.side or self.defaultSide end,
         function(side)
             state.side = side
             self:SetSide(side)
         end)
-    local smallest, largest = self:TextSizeRange()
-    self:AddSettingSlider(general, 2, "Category font size", smallest, largest,
+    local smallest, largest, textSize = self:TextSizeRange()
+    self:AddSettingSlider(category, "textSize", "Category font size", textSize, smallest, largest,
         function() return self:TextSize() end,
         function(size) self:SetTextSize(size) end)
-    local thinnest, thickest = self:HeaderHeightRange()
-    self:AddSettingSlider(general, 3, "Category thickness", thinnest, thickest,
+    local thinnest, thickest, headerHeight = self:HeaderHeightRange()
+    self:AddSettingSlider(category, "headerHeight", "Category thickness", headerHeight, thinnest, thickest,
         function() return self:HeaderHeight() end,
         function(height) self:SetHeaderHeight(height) end)
 end

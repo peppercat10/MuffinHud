@@ -1,6 +1,8 @@
 local _, hud = ...
 local theme = hud.config.theme
-local tabsInset, inputInset, lineSpacing = 26, 24, 2
+local inputInset, lineSpacing = 24, 2
+local smallestTab, largestTab, defaultTab = 8, 18, 10 -- 10 is the size of the tab labels' stock font.
+local smallestFont, largestFont = 8, 24
 local isSecret = issecretvalue or function() return false end
 local tabs = {
     { key = "general", name = "General" },
@@ -14,6 +16,30 @@ local whispers = {
     AFK = true, DND = true, IGNORED = true, BN_WHISPER_PLAYER_OFFLINE = true,
 }
 local guild = { GUILD = true, OFFICER = true }
+
+local function saved(key, default, smallest, largest)
+    local size = hud.state and hud.state[key]
+    if type(size) ~= "number" then return default end
+    return math.max(smallest, math.min(largest, size))
+end
+
+-- The tab size sets the tab label's font, and the tab's height follows it.
+local function tabSize()
+    return saved("chatTabSize", defaultTab, smallestTab, largestTab)
+end
+
+local function tabHeight()
+    return tabSize() + 12
+end
+
+local function defaultFontSize()
+    local options = hud.config.widgets.chat
+    return options and options.fontSize or hud.config.fontSize
+end
+
+local function fontSize()
+    return saved("chatFontSize", defaultFontSize(), smallestFont, largestFont)
+end
 
 local function safeString(value)
     if not isSecret(value) and type(value) == "string" then return value end
@@ -63,9 +89,7 @@ end
 local function makeLineView(card, tab, index, options)
     local template = hyperlinkTemplate()
     local messages = CreateFrame("ScrollingMessageFrame", nil, card.body, template)
-    messages:SetPoint("TOPLEFT", 8, -tabsInset)
     messages:SetPoint("BOTTOMRIGHT", -8, inputInset)
-    hud:UseBodyFont(messages, options.fontSize)
     messages:SetJustifyH("LEFT")
     messages:SetIndentedWordWrap(true)
     messages:SetSpacing(lineSpacing)
@@ -83,7 +107,6 @@ local function makeLineView(card, tab, index, options)
         end)
     end
     local button = hud:Button(card.body, tab.name, function() selectTab(card, tab.key) end)
-    button:SetHeight(22)
     local strip = hud:Tint(button, theme.accent, "ARTWORK")
     strip:SetPoint("BOTTOMLEFT", 2, 0)
     strip:SetPoint("BOTTOMRIGHT", -2, 0)
@@ -256,8 +279,23 @@ local function create(card, options)
     if FCF_OpenTemporaryWindow then hooksecurefunc("FCF_OpenTemporaryWindow", adoptAll) end
 end
 
+local function applySizes(card)
+    local text, tab, height = fontSize(), tabSize(), tabHeight()
+    for _, view in pairs(card.views) do
+        if view.fontSize ~= text then
+            hud:UseBodyFont(view.messages, text)
+            view.fontSize = text
+        end
+        local font, _, flags = view.button.label:GetFont()
+        if font then view.button.label:SetFont(font, tab, flags) end
+        view.button:SetHeight(height)
+        view.messages:SetPoint("TOPLEFT", 8, -(height + 4))
+    end
+end
+
 local function layout(card, visible)
     if not card.views or not visible then return end
+    applySizes(card)
     local width = (card.body:GetWidth() - 12) / #tabs
     for _, view in pairs(card.views) do
         view.button:ClearAllPoints()
@@ -269,8 +307,19 @@ end
 
 hud:Register("chat", {
     title = "Chat",
-    minBodyHeight = function(_, options)
-        return tabsInset + inputInset + 3 * ((options.fontSize or hud.config.fontSize) + lineSpacing)
+    minBodyHeight = function()
+        -- The tab row, the input row and three lines of messages.
+        return tabHeight() + 4 + inputInset + 3 * (fontSize() + lineSpacing)
+    end,
+    settings = function(page, state)
+        local function add(key, name, default, smallest, largest, get)
+            hud:AddSettingSlider(page, key, name, default, smallest, largest, get, function(size)
+                state[key] = size
+                hud:Layout()
+            end)
+        end
+        add("chatTabSize", "Tab size", defaultTab, smallestTab, largestTab, tabSize)
+        add("chatFontSize", "Chat font size", defaultFontSize(), smallestFont, largestFont, fontSize)
     end,
     create = create,
     layout = layout,

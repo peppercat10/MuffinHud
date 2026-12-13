@@ -405,18 +405,21 @@ hud:Register("bags", {
     bodyHeight = function(width) return getBodyHeight(width, visibleRows) end,
     minBodyHeight = function(width) return getBodyHeight(width, 1) end,
     create = create,
-    settings = function(page, state, row)
+    settings = function(page, state)
         local function shownSize()
             return chosenSlot() or math.floor(defaultSlot + 0.5)
         end
-        hud:AddSettingSlider(page, row, "Slot size", smallestSlot, largestSlot, shownSize, function(size)
-            state.bagSlotSize = size
-            hud:Layout()
-        end)
-        hud:AddSettingSlider(page, row + 1, "Count size", smallestCount, largestCount, countSize, function(size)
-            state.bagCountSize = size
-            hud:Layout()
-        end)
+        local fitted = math.max(smallestSlot, math.min(largestSlot, math.floor(defaultSlot + 0.5)))
+        hud:AddSettingSlider(page, "slotSize", "Slot size", fitted, smallestSlot, largestSlot, shownSize,
+            function(size)
+                state.bagSlotSize = size
+                hud:Layout()
+            end)
+        hud:AddSettingSlider(page, "countSize", "Count font size", hud.config.fontSize, smallestCount, largestCount,
+            countSize, function(size)
+                state.bagCountSize = size
+                hud:Layout()
+            end)
     end,
     layout = function(card, visible)
         card.visible = visible

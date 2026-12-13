@@ -111,9 +111,11 @@ end
 
 local function create(card)
     card.resize = makeResizeButton(card.body)
-    local menu = MicroMenu
+    -- Turned off, the footer holds only the width grip and leaves the stock micro menu alone.
+    local off = hud.state.disabled.menu
+    local menu = not off and MicroMenu
     card.buttons = {}
-    for _, entry in ipairs(entries) do
+    for _, entry in ipairs(off and {} or entries) do
         local source = _G[entry[1]]
         if source then card.buttons[#card.buttons + 1] = makeButton(card.body, source, entry) end
     end
@@ -191,4 +193,11 @@ local function layout(card, visible)
     end
 end
 
-hud:Register("menu", { headerless = true, create = create, layout = layout })
+hud:Register("menu", {
+    title = "Micro menu",
+    headerless = true,
+    loadsWhenDisabled = true, -- The width grip stays.
+    create = create,
+    layout = layout,
+    settings = function() end, -- Just the Enabled checkbox.
+})

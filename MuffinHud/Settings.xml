@@ -1,0 +1,12 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- A settings row holding a slider and a box to type in. It inherits nothing from Blizzard's
+         row templates, so their code never runs as ours. Settings.lua builds the controls. -->
+    <Frame name="MuffinHudSliderRowTemplate" mixin="MuffinHudSliderRowMixin" virtual="true">
+        <Size x="280" y="26"/>
+        <Layers>
+            <Layer level="OVERLAY">
+                <FontString parentKey="Text" inherits="GameFontNormal" justifyH="LEFT" wordwrap="false"/>
+            </Layer>
+        </Layers>
+    </Frame>
+</Ui>

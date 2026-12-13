@@ -17,10 +17,16 @@ Click a section header to collapse or expand it. Drag the Objectives, Bags or Ch
 
 ## Customize
 
-**Settings > AddOns > MuffinHud > General** has a **Column side** option. It moves the sidebar to the left or right immediately, or when combat ends, and mirrors the headers, tracked quests, bag grid and resize grip. The choice is saved for each character. **Category font size** on the same page sizes all the text in the section headers, and **Category thickness** sets how tall the headers are.
+**Settings > AddOns > MuffinHud** holds every option. Under **General**, **Column side** moves the sidebar to the left or right immediately, or when combat ends, and mirrors the headers, tracked quests, bag grid and resize grip. The choice is saved for each character. **Category font size** sizes all the text in the section headers, and **Category thickness** sets how tall the headers are.
 
-**MuffinHud > Bags** can turn the Bags section off, which brings back Blizzard's bags after a UI reload, and sets the slot size with a slider or by typing a number. Clear the number to return to seven slots per row. **Count size** sets the font size of the stack numbers.
+Under **Bags**, you can turn the Bags section off, which brings back Blizzard's bags after a UI reload, and sets the slot size with a slider or by typing a number. Clear the number to return to seven slots per row. **Count font size** sets the font size of the stack numbers.
 
-`Config.lua` controls the default side, width, widget order, target and minimum heights, colors, shared chat and objectives font size, and local or realm time. The sidebar fills the screen height. Its width follows `widthFraction` with a minimum in WoW UI units and a cap of 45% of the window. Removing an ID from `order` keeps that widget's module inactive. Use `/reload` after editing configuration.
+Under **Objectives**, you can turn the Objectives section off, which brings back the stock tracker after a UI reload. **Title font size** and **Description font size** size the quest names and the text under them.
 
-To add a widget, load a new Lua file in the manifest, register it with `hud:Register(id, definition)`, and add its ID to `order`. Define a `title`, which names its settings page, and a `create(card, options)` function that creates its contents in `card.body`. Use `layout(card, visible)` for work that depends on the panel's size or visibility. Set `reserve = true` to retain the panel's height while minimized, or `headerless = true` to use the sidebar background and omit the header.
+Under **Chat**, you can turn the Chat section off, which brings back the stock chat window after a UI reload, and the lowest open section then stretches to fill its space. **Tab size** sizes the chat tabs and their names, and **Chat font size** sizes the messages.
+
+Under **Micro menu**, you can turn the footer icons off, which brings back the stock micro menu after a UI reload. The sidebar width grip stays in the corner.
+
+`Config.lua` controls the default side, width, widget order, target and minimum heights, colors, the default chat and objectives font size, and local or realm time. The sidebar fills the screen height. Its width follows `widthFraction` with a minimum in WoW UI units and a cap of 45% of the window. Removing an ID from `order` keeps that widget's module inactive. Use `/reload` after editing configuration.
+
+To add a widget, load a new Lua file in the manifest, register it with `hud:Register(id, definition)`, and add its ID to `order`. Define a `title`, which names its settings group, and a `create(card, options)` function that creates its contents in `card.body`. Use `layout(card, visible)` for work that depends on the panel's size or visibility. Set `reserve = true` to retain the panel's height while minimized, or `headerless = true` to use the sidebar background and omit the header.

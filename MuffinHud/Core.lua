@@ -73,7 +73,7 @@ function hud:SetSide(side)
 end
 
 function hud:TextSizeRange()
-    return smallestText, largestText
+    return smallestText, largestText, defaultText
 end
 
 -- The size of the text in the section headers.
@@ -89,7 +89,7 @@ function hud:SetTextSize(size)
 end
 
 function hud:HeaderHeightRange()
-    return thinnestHeader, thickestHeader
+    return thinnestHeader, thickestHeader, config.headerHeight
 end
 
 function hud:HeaderHeight()
@@ -171,7 +171,7 @@ local function makeCard(id, definition)
 end
 
 local function getBodyHeights(available, bodyWidth)
-    local heights, desired, minimum, filler = {}, 0, 0
+    local heights, desired, minimum, filler, fallback = {}, 0, 0
     for _, id in ipairs(order) do
         local card = cards[id]
         local options = config.widgets[id] or {}
@@ -184,6 +184,7 @@ local function getBodyHeights(available, bodyWidth)
         desired = desired + max
         minimum = minimum + min
         if options.fill then filler = id end
+        if not card.def.square and not card.def.headerless then fallback = id end
     end
     -- The fill widget (chat by default) gives up its flexible height first.
     if filler then
@@ -197,7 +198,9 @@ local function getBodyHeights(available, bodyWidth)
     for id, size in pairs(heights) do
         heights[id] = (size.max - (size.max - size.min) * shrink) * minScale
     end
-    if filler then heights[filler] = heights[filler] + math.max(0, available - desired) end
+    -- With the fill widget turned off, the lowest section that can stretch takes the leftover height.
+    local stretch = filler or fallback
+    if stretch then heights[stretch] = heights[stretch] + math.max(0, available - desired) end
     return heights
 end
 
@@ -320,6 +323,30 @@ local function isExpanded(id)
     return not cards[id].def.headerless and not state.widgets[id]
 end
 
+-- Whether the fill widget (chat by default) is loaded.
+local function hasFiller()
+    for _, id in ipairs(order) do
+        local options = config.widgets[id]
+        if options and options.fill then return true end
+    end
+    return false
+end
+
+-- With no fill widget, the lowest open section also takes the room that minimized sections below it leave.
+local function absorbSpace(heights, remaining)
+    for _, id in ipairs(order) do cards[id].absorbed = 0 end
+    if hasFiller() then return remaining end
+    for i = #order, 1, -1 do
+        local card = cards[order[i]]
+        if isExpanded(order[i]) and not card.def.square then
+            heights[order[i]] = heights[order[i]] + remaining
+            card.absorbed = remaining
+            return 0
+        end
+    end
+    return remaining
+end
+
 -- Dragging a header moves the boundary between the nearest open section above it (a) and the
 -- nearest open section at or below it (b, if there is one). "last" is the last section with a header.
 local function planResize(id)
@@ -333,6 +360,8 @@ local function planResize(id)
     if a == 0 then return end
     local b = index
     while b <= last and not isExpanded(order[b]) do b = b + 1 end
+    -- With no fill widget, a header with nothing open below it is held against the footer.
+    if b > last and not hasFiller() then return end
     return { id = id, a = a, b = b <= last and b or nil, last = last, changes = {} }
 end
 
@@ -340,7 +369,8 @@ end
 local function spareHeight(index)
     if not isExpanded(order[index]) then return 0 end
     local card = cards[order[index]]
-    return math.max(0, card.height - card.resizeMinimum)
+    -- Room taken over from minimized sections is theirs, so it is not there to give.
+    return math.max(0, card.height - card.absorbed - card.resizeMinimum)
 end
 
 -- Each section's change in height once the header has travelled delta (positive is down). The
@@ -375,7 +405,7 @@ local function resizedOffsets(drag, delta)
         local card = cards[order[i]]
         total = total + card.expandedHeight
         if isExpanded(order[i]) then
-            local height = card.height + (changes[i] or 0)
+            local height = card.height - card.absorbed + (changes[i] or 0)
             local room, own = math.max(0, height - card.resizeMinimum), height
             for _, j in ipairs(collapsed) do
                 heights[j] = math.min(cards[order[j]].expandedHeight, room)
@@ -439,8 +469,8 @@ local function resizeBounds(drag)
     if drag.b then
         for i = drag.b, drag.last do maximum = maximum + spareHeight(i) end
     end
-    -- Free space above the footer can be pushed into as well.
-    for i = drag.last, 1, -1 do
+    -- Free space above the footer can be pushed into as well. Without a fill widget there is none.
+    for i = hasFiller() and drag.last or 0, 1, -1 do
         if isExpanded(order[i]) then break end
         maximum = maximum + cards[order[i]].expandedHeight
     end
@@ -562,7 +592,7 @@ function hud:Layout()
     local resizeOffsets = widthDrag and widthDrag.offsets or state.resizeOffsets
     local remaining = applyResizeOffsets(heights, math.max(0, referenceWidth - horizontalInset),
         math.max(0, width - horizontalInset), resizeOffsets)
-    remaining = remaining + redistributeCollapsedSpace(heights)
+    remaining = absorbSpace(heights, remaining + redistributeCollapsedSpace(heights))
     sidebar:ClearAllPoints()
     sidebar:SetPoint(top, UIParent, top)
     sidebar:SetPoint(bottom, UIParent, bottom)
@@ -572,8 +602,10 @@ function hud:Layout()
         local card = cards[id]
         local height = heights[id] or 0
         local visible = not state.collapsed and (card.def.headerless or not state.widgets[id]) and height > 0
-        -- Keep a trailing footer in place if no expandable section follows the collapse.
-        if index == #order and card.def.headerless then offset = offset + remaining end
+        -- A trailing footer stays on the bottom of the screen, even when the sections above leave room.
+        if index == #order and card.def.headerless then
+            offset = math.max(offset + remaining, UIParent:GetHeight() - height)
+        end
         card.y, card.height = -offset, height
         positionCard(card, card.y, card.headerHeight + height)
         card.body:SetShown(visible)
@@ -651,7 +683,7 @@ local function setup()
     rail:SetScript("OnClick", toggleSidebar)
     for _, id in ipairs(config.order) do
         local definition = registry[id]
-        if definition and not cards[id] and not state.disabled[id] then
+        if definition and not cards[id] and (not state.disabled[id] or definition.loadsWhenDisabled) then
             local card = makeCard(id, definition)
             cards[id] = card
             local aboveID = order[#order]

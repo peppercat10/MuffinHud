@@ -8,6 +8,7 @@
 Config.lua
 Core.lua
 Settings.lua
+Settings.xml
 Widgets\Minimap.lua
 Widgets\Objectives.lua
 Widgets\Bags.lua
