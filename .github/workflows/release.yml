@@ -1,6 +1,7 @@
 name: Release
 
-# Pushing a tag such as v0.6 publishes MuffinHud.zip as a GitHub release.
+# Pushing a tag such as v0.6 publishes MuffinHud.zip as a GitHub release, then uploads the same
+# folder to CurseForge. The upload needs the CURSEFORGE repository secret.
 on:
   push:
     tags: ["v*"]
@@ -29,3 +30,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" MuffinHud.zip --title "MuffinHud ${GITHUB_REF_NAME#v}" --generate-notes
+
+  # Its own job, so that "Re-run failed jobs" can retry the upload without repeating the release.
+  curseforge:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # The changelog is read from the commits since the last tag.
+
+      - name: Upload to CurseForge
+        env:
+          CF_API_KEY: ${{ secrets.CURSEFORGE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CF_API_KEY" ]; then
+            echo "::error::Add the CURSEFORGE repository secret to upload to CurseForge"
+            exit 1
+          fi
+          toc() { sed -n "s/^## $1: *//p" MuffinHud/MuffinHud.toc | tr -d '\r'; }
+          project=$(toc X-Curse-Project-ID)
+          interface=$(toc Interface)
+          # Interface 16001 is game version 1.60.1.
+          game="$((interface / 10000)).$((interface / 100 % 100)).$((interface % 100))"
+          api=https://wow.curseforge.com/api
+          ids=$(curl -sS --fail-with-body -H "X-Api-Token: $CF_API_KEY" "$api/game/versions" |
+            jq -c --arg name "$game" '[.[] | select(.name == $name) | .id]')
+          if [ "$ids" = "[]" ]; then
+            echo "::error::CurseForge lists no game version $game"
+            exit 1
+          fi
+          previous=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          changelog=$(git log --no-merges --pretty='- %s' "${previous:+$previous..}$GITHUB_REF_NAME")
+          jq -n --arg name "MuffinHud ${GITHUB_REF_NAME#v}" --arg changelog "$changelog" --argjson ids "$ids" \
+            '{displayName: $name, changelog: $changelog, changelogType: "markdown", gameVersions: $ids, releaseType: "release"}' > metadata.json
+          zip -r MuffinHud.zip MuffinHud
+          curl -sS --fail-with-body -H "X-Api-Token: $CF_API_KEY" \
+            -F "metadata=<metadata.json" -F "file=@MuffinHud.zip" "$api/projects/$project/upload-file"
