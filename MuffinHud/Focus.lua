@@ -4,7 +4,7 @@ local _, hud = ...
 -- Gamepad UI on, the D-pad and face buttons are borrowed as override bindings while the column has
 -- focus. The column is never handed to Blizzard's own focus code, which gets blocked once an addon
 -- frame is in it.
-local macroName, macroIcon, macroBody = "MuffinHud", "INV_Drink_08", "/FocusMuffinHud"
+local macroName, macroIcon, macroBody = "MuffinHud", "INV_Misc_Food_10", "/FocusMuffinHud"
 -- A bumper press moves a header one step. Held past the delay, the header then travels at this speed.
 local headerStep, headerDelay, headerSpeed = 10, 0.35, 260
 local focused, current, highlight, proxy, keys, windowsHadFocus, holding
@@ -538,13 +538,15 @@ SLASH_FOCUSMUFFINHUD1 = "/focusmuffinhud"
 SlashCmdList.FOCUSMUFFINHUD = focusColumn
 
 -- Makes the macro for the player to drag onto a button. An existing one is left as the player has it,
--- apart from one still running the command's old name.
+-- apart from one still running the command's old name or still wearing the old rum icon.
 local function createMacro()
     if not (CreateMacro and GetMacroIndexByName) then return end
     local index = GetMacroIndexByName(macroName)
     if index ~= 0 then
         local body = GetMacroBody and GetMacroBody(index)
         if body and body:match("^/ToggleMuffinHud%s*$") then EditMacro(index, nil, nil, macroBody) end
+        local rum = GetFileIDFromPath and GetFileIDFromPath("Interface\\Icons\\INV_Drink_08")
+        if rum and select(2, GetMacroInfo(index)) == rum then EditMacro(index, nil, macroIcon) end
     elseif GetNumMacros() < (MAX_ACCOUNT_MACROS or 120) then
         CreateMacro(macroName, macroIcon, macroBody)
     end

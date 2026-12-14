@@ -11,7 +11,7 @@ end
 
 if Settings and Settings.RegisterVerticalLayoutCategory then
     category, layout = Settings.RegisterVerticalLayoutCategory("MuffinHud")
-    addTitle("|TInterface\\Icons\\INV_Drink_08:18|t  Version " .. (getMetadata(addonName, "Version") or "?"))
+    addTitle("|TInterface\\Icons\\INV_Misc_Food_10:18|t  Version " .. (getMetadata(addonName, "Version") or "?"))
     Settings.RegisterAddOnCategory(category)
 end
 

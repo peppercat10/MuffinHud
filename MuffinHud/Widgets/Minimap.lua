@@ -40,7 +40,7 @@ local function createSettingsButton(card)
     rim:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8 })
     rim:SetBackdropBorderColor(0.85, 0.66, 0.30, 1)
     button.icon = icon
-    icon:SetTexture("Interface\\Icons\\INV_Drink_08")
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Food_10")
     icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.18)
