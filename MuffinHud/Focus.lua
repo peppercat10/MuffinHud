@@ -219,7 +219,7 @@ local function showHints(button)
     hints:Show()
 end
 
-local function select(button)
+local function selectButton(button)
     if current ~= button then
         hover(current, "OnLeave")
         -- The bumper's release may not arrive once its binding is gone.
@@ -242,19 +242,19 @@ local function selectFirst()
     if inside then
         local first = pick(bodyRows(inside)[1])
         if first then
-            select(first)
+            selectButton(first)
             return
         end
         -- Nothing left in the section, or it was collapsed: back to its header.
         local header = inside.header
         inside = nil
         if header:IsVisible() then
-            select(header)
+            selectButton(header)
             return
         end
     end
     local first = pick(headerRows()[1])
-    if first then select(first) end
+    if first then selectButton(first) end
 end
 
 -- Between headers, movement stops at the ends. Inside a section it wraps around and stays there.
@@ -276,7 +276,7 @@ local function move(direction)
         if inside then line = (line - 1) % #rows + 1 end
         target = pick(rows[line], entry, row.header ~= nil)
     end
-    if target then select(target) end
+    if target then selectButton(target) end
 end
 
 -- Goes from the selected header into its section, opening it first if it is collapsed.
@@ -288,7 +288,7 @@ local function enter()
     local first = pick(bodyRows(card)[1])
     if first then
         inside = card
-        select(first)
+        selectButton(first)
     end
 end
 
@@ -327,10 +327,10 @@ local function suspend()
         self:Hide()
         if not (card.header:IsVisible() and card.body:IsVisible()) then return end
         focus()
-        select(card.header)
+        selectButton(card.header)
         enter()
         local button = target()
-        if inside == card and button and button:IsVisible() then select(button) end
+        if inside == card and button and button:IsVisible() then selectButton(button) end
     end)
     returner:Show()
 end
@@ -343,7 +343,7 @@ local function back()
     elseif not InCombatLockdown() then
         local header = inside.header
         inside = nil
-        if header:IsVisible() then select(header) else selectFirst() end
+        if header:IsVisible() then selectButton(header) else selectFirst() end
     end
 end
 
@@ -493,7 +493,7 @@ function hud:FocusSection(id)
     if not self:IsVisible(id) then self:OpenWidget(id) end
     if not focused then focus() end
     inside = nil
-    select(card.header)
+    selectButton(card.header)
     enter()
     return true
 end
@@ -504,7 +504,7 @@ local function jumpToBags()
     if focused or not (card and gamepadEnabled()) or InCombatLockdown() then return end
     if not hud:IsVisible("bags") then hud:OpenWidget("bags") end
     focus()
-    select(card.header)
+    selectButton(card.header)
     enter()
 end
 
@@ -546,7 +546,8 @@ local function createMacro()
         local body = GetMacroBody and GetMacroBody(index)
         if body and body:match("^/ToggleMuffinHud%s*$") then EditMacro(index, nil, nil, macroBody) end
         local rum = GetFileIDFromPath and GetFileIDFromPath("Interface\\Icons\\INV_Drink_08")
-        if rum and select(2, GetMacroInfo(index)) == rum then EditMacro(index, nil, macroIcon) end
+        local _, icon = GetMacroInfo(index)
+        if rum and icon == rum then EditMacro(index, nil, macroIcon) end
     elseif GetNumMacros() < (MAX_ACCOUNT_MACROS or 120) then
         CreateMacro(macroName, macroIcon, macroBody)
     end
