@@ -65,13 +65,6 @@ function hud:IsRight()
     return config.side == "RIGHT"
 end
 
-function hud:SetSide(side)
-    self:OutOfCombat("side", function()
-        config.side = side
-        self:Layout()
-    end)
-end
-
 function hud:TextSizeRange()
     return smallestText, largestText, defaultText
 end

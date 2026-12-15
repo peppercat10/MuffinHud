@@ -187,10 +187,9 @@ function hud:SetupSettings(state)
     self:AddSettingDropdown(category, "side", "Column side", self.defaultSide,
         { { "LEFT", "Left" }, { "RIGHT", "Right" } },
         function() return state.side or self.defaultSide end,
-        function(side)
-            state.side = side
-            self:SetSide(side)
-        end)
+        -- Applies on reload. Moving the whole column while the game's settings window holds the
+        -- controller got MuffinHud blocked as soon as the player clicked the world.
+        function(side) state.side = side end)
     -- Colors are read as things are built, so a new scheme applies on reload.
     local defaultScheme = self.config.defaultScheme
     self:AddSettingDropdown(category, "colorScheme", "Color scheme", defaultScheme,

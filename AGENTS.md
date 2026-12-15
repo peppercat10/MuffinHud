@@ -4,7 +4,7 @@
 
 MuffinHud is a standalone Lua addon for **WoW Forever**, targeting interface `16001`. It brings selected HUD elements into one dark sidebar for a widescreen window. The user iterates on the addon in the live client, one widget at a time. Preserve the current layout and interactions when making a targeted change.
 
-- The sidebar fills the screen height and defaults to the left. Settings -> AddOns -> MuffinHud moves it to either side right away. Sizing, order, theme, and the default side are editable in `MuffinHud/Config.lua`.
+- The sidebar fills the screen height and defaults to the left. Settings -> AddOns -> MuffinHud moves it to either side on reload. It cannot move live: changing the side while the Settings window held the controller got MuffinHud blocked (`SetPreferredGamepadInteractTarget`) on the next click on the world. Sizing, order, theme, and the default side are editable in `MuffinHud/Config.lua`.
 - A thin black rail (`railWidth`) stays on the screen edge. Clicking it, or `/muffinhud`, hides or shows the sidebar. There is no sidebar title or collapse button.
 - A small dark border (`margin`) runs along the column's screen edge side and top. The footer ignores the side and bottom insets and stops only at the rail.
 - On the right side the layout mirrors: header controls start at the screen edge end, objective text is right-justified with trailing dashes, the bag grid sits against the right edge with its scrollbar on the left and slot order unchanged, and the footer grip moves to the bottom left. Map and Chat bodies stay the same. Use `hud:IsRight()` and `hud:PlaceHeaderItem()` in widgets, and apply side-dependent anchors in `layout` so they update without a reload.
