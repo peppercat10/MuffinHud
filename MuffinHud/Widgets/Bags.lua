@@ -216,6 +216,11 @@ local function makeSlot(card, bag, slot)
     local overlay = CreateFrame("Frame", nil, button)
     overlay:SetAllPoints()
     overlay:SetFrameLevel(button.cooldown:GetFrameLevel() + 1)
+    -- The game's own gold frame for quest items, under the stack count.
+    button.quest = overlay:CreateTexture(nil, "ARTWORK")
+    button.quest:SetTexture(TEXTURE_ITEM_QUEST_BORDER or "Interface\\ContainerFrame\\UI-Icon-QuestBorder")
+    button.quest:SetAllPoints()
+    button.quest:Hide()
     button.count = hud:Label(overlay, "")
     button.count:SetPoint("BOTTOMRIGHT", -2, 1)
     button.lock = overlay:CreateTexture(nil, "OVERLAY")
@@ -226,6 +231,16 @@ local function makeSlot(card, bag, slot)
     button:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
     button:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.13)
     return button
+end
+
+local questGold = { 1, 0.82, 0, 1 }
+local questClass = Enum.ItemClass and Enum.ItemClass.Questitem or 12
+
+local function isQuestItem(bag, slot, itemID)
+    local info = containers.GetContainerItemQuestInfo and containers.GetContainerItemQuestInfo(bag, slot)
+    if info and (info.isQuestItem or info.questID) then return true end
+    local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    return itemID and instant and select(6, instant(itemID)) == questClass or false
 end
 
 local function countSize()
@@ -242,11 +257,15 @@ local function updateSlot(button)
     end
     local item = containers.GetContainerItemInfo(button.bag, button.slot)
     local quality = item and item.quality and ITEM_QUALITY_COLORS[item.quality]
-    if quality and item.quality > 1 then
+    local quest = item and isQuestItem(button.bag, button.slot, item.itemID)
+    if quest then
+        button.border:SetColorTexture(unpack(questGold))
+    elseif quality and item.quality > 1 then
         button.border:SetColorTexture(quality.r, quality.g, quality.b, 1)
     else
         button.border:SetColorTexture(unpack(theme.border))
     end
+    button.quest:SetShown(quest or false)
     button.icon:SetTexture(item and item.iconFileID)
     button.lock:SetShown(hud.itemLock:IsLocked(button.bag, button.slot))
     button.icon:SetDesaturated(item and item.isLocked or false)
@@ -373,6 +392,24 @@ local function updateCapacity(card)
     return counts, total
 end
 
+local function coin(amount, kind)
+    return amount .. "|TInterface\\MoneyFrame\\UI-" .. kind .. "Icon:10:10:1:0|t"
+end
+
+-- The two largest coins, as the header is narrow. From a thousand gold, gold alone.
+local function moneyText(copper)
+    local gold, silver = math.floor(copper / 10000), math.floor(copper / 100) % 100
+    copper = copper % 100
+    if gold >= 1000 then return coin(gold, "Gold") end
+    if gold > 0 then return coin(gold, "Gold") .. " " .. coin(silver, "Silver") end
+    if silver > 0 then return coin(silver, "Silver") .. " " .. coin(copper, "Copper") end
+    return coin(copper, "Copper")
+end
+
+local function updateMoney(card)
+    card.money:SetText(moneyText(GetMoney() or 0))
+end
+
 local function requestArrange(card)
     local counts, total = updateCapacity(card)
     card.needsArrange = true
@@ -424,6 +461,10 @@ local function create(card)
     card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
     createSortButton(card)
     card.capacity = hud:Label(card.header, "", true)
+    -- The money takes the title's place.
+    card.title:Hide()
+    card.money = hud:Label(card.header, "")
+    card.money:SetPoint("CENTER", card.header)
     card.scrollTrack = hud:Tint(card.body, theme.border, "ARTWORK")
     card.scrollTrack:SetWidth(3)
     card.scrollThumb = hud:Tint(card.body, theme.accent, "OVERLAY")
@@ -444,7 +485,7 @@ local function create(card)
     local events = CreateFrame("Frame")
     for _, event in ipairs({
         "PLAYER_ENTERING_WORLD", "BAG_CONTAINER_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
-        "CURSOR_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+        "CURSOR_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_MONEY",
     }) do
         events:RegisterEvent(event)
     end
@@ -453,6 +494,8 @@ local function create(card)
         local context = interactionPanels[event]
         -- A reload or logout with a window open leaves the sections to be put back here.
         if event == "PLAYER_ENTERING_WORLD" then followWindow(false) end
+        if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MONEY" then updateMoney(card) end
+        if event == "PLAYER_MONEY" then return end
         if context then
             card.context = context ~= true and context or nil
             followWindow(card.context ~= nil)
@@ -528,6 +571,7 @@ hud:Register("bags", {
         if card.capacity then
             hud:PlaceHeaderNumber(card.capacity, card.header)
             updateCapacity(card)
+            updateMoney(card)
         end
         if card.scroll then
             placeViewport(card)
