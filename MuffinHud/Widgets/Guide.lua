@@ -9,6 +9,8 @@ if not (steps and window.GuideName and window.BottomFrame and window.Footer) the
 
 local smallestSize, largestSize = 70, 200
 local topPad = 8 -- Room for the step number tab above the first bar.
+-- The real methods. Once the bars are in the sidebar, only we anchor them.
+local setPoint, clearPoints = steps.SetPoint, steps.ClearAllPoints
 
 local function stockSize()
     return math.max(smallestSize, math.min(largestSize, math.floor(window:GetScale() * 100 + 0.5)))
@@ -32,9 +34,9 @@ local function place(card)
     local range = empty and 0 or math.max(0, height * scale + topPad - card.view:GetHeight())
     card.offset = math.max(0, math.min(range, card.offset))
     local y = (card.offset - topPad) / scale
-    steps:ClearAllPoints()
-    steps:SetPoint("TOPLEFT", card.view, "TOPLEFT", 0, y)
-    steps:SetPoint("TOPRIGHT", card.view, "TOPRIGHT", 0, y)
+    clearPoints(steps)
+    setPoint(steps, "TOPLEFT", card.view, "TOPLEFT", 0, y)
+    setPoint(steps, "TOPRIGHT", card.view, "TOPRIGHT", 0, y)
     local open = window:IsShown()
     card.view:SetShown(open)
     card.empty:SetShown(not open or empty)
@@ -169,8 +171,11 @@ local function create(card)
     steps:SetScript("OnMouseDown", nil)
     steps:SetScript("OnMouseUp", nil)
 
-    -- RestedXP anchors the bars to its window again from time to time.
-    hooksecurefunc(steps, "SetPoint", function() place(card) end)
+    -- RestedXP anchors the bars to its window again from time to time, one point after another.
+    -- Those calls are ignored: moving the bars back between two of them would leave the frame
+    -- anchored to both the sidebar and the window, which the game refuses with an error.
+    steps.ClearAllPoints = function() end
+    steps.SetPoint = function() place(card) end
     hooksecurefunc(steps, "SetHeight", function() place(card) end)
     hooksecurefunc(window, "SetScale", function() hud:RequestWidgetLayout("guide") end)
     hooksecurefunc(steps, "UpdateText", function()

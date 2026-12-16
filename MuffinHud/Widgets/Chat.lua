@@ -149,7 +149,17 @@ local function adoptEditBox(card, box)
     if box:GetParent() ~= UIParent then box:SetParent(UIParent) end
     skinEditBox(box)
     dockEditBox(card, box)
-    hooksecurefunc(box, "SetPoint", function() dockEditBox(card, box) end)
+    -- A frame later, once the game has set all its points. Moving the box back between two of them
+    -- would leave it anchored to both the sidebar and the chat frame, which the game refuses.
+    local pending
+    hooksecurefunc(box, "SetPoint", function()
+        if box.muffinDocking or pending then return end
+        pending = true
+        C_Timer.After(0, function()
+            pending = false
+            dockEditBox(card, box)
+        end)
+    end)
     -- The "im" chat style leaves an idle box shown, so only show it while it has focus.
     box:HookScript("OnShow", function(self)
         if not self:HasFocus() then self:SetAlpha(0) end

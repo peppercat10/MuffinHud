@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: MuffinHud
 ## Notes: A widescreen sidebar for WoW Forever.
-## Version: 0.8.5
+## Version: 0.8.6
 ## IconTexture: Interface\Icons\INV_Misc_Food_10
 ## SavedVariables: MuffinHudProfiles
 ## SavedVariablesPerCharacter: MuffinHudState
