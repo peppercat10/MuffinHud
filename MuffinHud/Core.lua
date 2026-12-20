@@ -755,6 +755,9 @@ local function setup()
         theme[name] = color
     end
     sidebar = CreateFrame("Frame", "MuffinHudSidebar", UIParent)
+    -- Takes every click on the column, so one between two controls does not reach the game world. With
+    -- an item on the cursor that would drop, or destroy, the item.
+    sidebar:EnableMouse(true)
     paint(hud:Tint(sidebar, theme.column), theme.columnArt)
     rail = CreateFrame("Button", "MuffinHudRail", UIParent)
     rail:SetFrameLevel(sidebar:GetFrameLevel() + 1)

@@ -8,7 +8,7 @@ local _, hud = ...
 local keys = {
     "side", "colorScheme", "titleSize", "headerHeight",
     "disabled", "widgets", "resizeOffsets", "sidebarWidth", "sidebarReferenceWidth",
-    "questTitleSize", "questTextSize", "bagSlotSize", "bagCountSize",
+    "questTitleSize", "questTextSize", "bagSlotSize", "bagCountSize", "bagGroups", "bagOrder",
     "chatTabSize", "chatFontSize", "guideSize",
 }
 

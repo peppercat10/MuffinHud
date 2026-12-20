@@ -196,7 +196,9 @@ local function showHints(button)
     elseif button.muffinBinding then
         line(confirm, "Type a message")
     elseif button.muffinConfirm and not CursorHasItem() then
-        line(confirm, "Use item")
+        -- With a window open the item goes into it, see Widgets/Bags.lua.
+        local context = button.card and button.card.context
+        line(confirm, context == "merchant" and "Sell item" or context and "Send to window" or "Use item")
         line(other, "Pick up")
     elseif button.muffinConfirm then
         line(confirm, "Put down")

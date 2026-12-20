@@ -7,6 +7,20 @@ local smallestSlot, largestSlot = 20, 64
 -- The size that fits seven slots across the default width. Used until the player picks one.
 local defaultSlot = 32
 local smallestCount, largestCount = 8, 24
+local reagentBag = Enum.BagIndex and Enum.BagIndex.ReagentBag
+local titleHeight, groupGap = 16, 6
+-- The groups of the grouped grid, top to bottom.
+local groupOrder = { "consumables", "equipment", "tradegoods", "misc", "quest", "junk", "free" }
+local groupNames = {
+    consumables = "Consumables", equipment = "Equipment", tradegoods = "Trade Goods",
+    misc = "Misc", quest = "Quest", junk = "Junk", free = "Free",
+}
+-- By the game's item class: consumable, weapon, gem, armor, trade goods, item enhancement. The rest is Misc.
+local classGroups = {
+    [0] = "consumables", [8] = "consumables", [2] = "equipment", [4] = "equipment",
+    [7] = "tradegoods", [3] = "tradegoods",
+}
+local requestArrange
 local bagBindings = {
     "TOGGLEBACKPACK", "OPENALLBAGS", "TOGGLEALLBAGS",
     "TOGGLEBAG1", "TOGGLEBAG2", "TOGGLEBAG3", "TOGGLEBAG4", "TOGGLEBAG5", "TOGGLEKEYRING",
@@ -18,6 +32,15 @@ local interactionPanels = {
     AUCTION_HOUSE_SHOW = "auction", AUCTION_HOUSE_CLOSED = true,
     TRADE_SHOW = "trade", TRADE_CLOSED = true,
 }
+
+-- Other windows that take items are reported by the game's general interaction event, which names the
+-- kind of window. The five above have their own events, so they are left out here. A name the client
+-- does not know is skipped. These count as a window like the others.
+local otherWindows = {}
+for _, name in ipairs({ "GuildBanker", "VoidStorageBanker", "ItemUpgrade", "ItemInteraction", "ScrappingMachine" }) do
+    local kind = Enum.PlayerInteractionType and Enum.PlayerInteractionType[name]
+    if kind then otherWindows[kind] = true end
+end
 
 -- At a vendor, mailbox and the like, only Bags and Chat are left open. Afterwards the sections go back
 -- to how they were, except any the player has changed in the meantime. What to restore is saved, so
@@ -122,24 +145,141 @@ end
 
 -- Picking an item up is the way to drop, trade, mail, bank or auction it, so a locked one stays put.
 -- That covers dropping onto it too, which would swap it onto the cursor.
+local maxOrdered = 300
+
+-- Dropping an item picked up from the grouped bags onto a different item of its own group swaps the two.
+-- Nothing between them moves. The order is kept by item, not by slot, and lasts between sessions.
+local function reorderOnto(card, target)
+    local from = card.dragFrom
+    local group = target.group
+    if not (from and group and group == from.group and group ~= "free") then return false end
+    local kind, cursorID = GetCursorInfo()
+    if kind ~= "item" or cursorID ~= from.itemID then return false end
+    local info = containers.GetContainerItemInfo(target.bag, target.slot)
+    if not info or info.itemID == from.itemID then return false end
+    local order, fromAt, toAt = {}, nil, nil
+    for index, id in ipairs((card.shownOrder or {})[group] or {}) do
+        order[index] = id
+        if id == from.itemID then fromAt = index end
+        if id == info.itemID then toAt = index end
+    end
+    if not (fromAt and toAt) then return false end
+    order[fromAt], order[toAt] = order[toAt], order[fromAt]
+    -- Items that are not in the bags right now keep their place at the end.
+    local seen = {}
+    for _, id in ipairs(order) do seen[id] = true end
+    for _, id in ipairs(hud.state.bagOrder and hud.state.bagOrder[group] or {}) do
+        if not seen[id] and #order < maxOrdered then order[#order + 1] = id end
+    end
+    hud.state.bagOrder = hud.state.bagOrder or {}
+    hud.state.bagOrder[group] = order
+    card.dragFrom = nil
+    -- The item goes back to its slot, and the grid is drawn again in the new order.
+    ClearCursor()
+    requestArrange(card)
+    return true
+end
+
+local function grouped()
+    return not (hud.state and hud.state.bagGroups == false)
+end
+
+-- The first empty slot, in bag order. Bags for one kind of item and the reagent bag come last.
+local function firstFreeSlot(card)
+    local fallback
+    for _, bag in ipairs(card.bagIDs) do
+        local free, family = containers.GetContainerNumFreeSlots(bag)
+        if free and free > 0 then
+            for slot = 1, containers.GetContainerNumSlots(bag) or 0 do
+                if not containers.GetContainerItemInfo(bag, slot) then
+                    if family == 0 or family == nil then return bag, slot end
+                    fallback = fallback or { bag, slot }
+                    break
+                end
+            end
+        end
+    end
+    if fallback then return fallback[1], fallback[2] end
+end
+
+-- A split stack on the cursor goes into a free slot at once. With the grid grouped, the slot does not
+-- matter: the new stack shows beside the one it came from.
+local function placeSplit(card)
+    local from = card.splitFrom
+    card.splitFrom = nil
+    if not (from and CursorHasItem()) then return end
+    local kind, id = GetCursorInfo()
+    if kind ~= "item" or id ~= from.itemID then return end
+    local bag, slot = firstFreeSlot(card)
+    if not bag then
+        UIErrorsFrame:AddMessage(ERR_INV_FULL or "Your bags are full.", 1, 0.1, 0.1)
+        return
+    end
+    containers.PickupContainerItem(bag, slot)
+end
+
 local function pickup(button)
     if hud.itemLock:IsLocked(button.bag, button.slot) then
         hud.itemLock:Warn(button.bag, button.slot)
         return
     end
+    local card = button.card
+    if CursorHasItem() then
+        if reorderOnto(card, button) then return end
+    end
+    local carrying = CursorHasItem()
+    local info = not carrying and containers.GetContainerItemInfo(button.bag, button.slot)
     containers.PickupContainerItem(button.bag, button.slot)
+    -- Remember where it came from, for dropping it onto another item of its group.
+    card.dragFrom = info and CursorHasItem()
+        and { bag = button.bag, slot = button.slot, itemID = info.itemID, group = button.group } or nil
+end
+
+-- The auction house takes an item from the stock bags through Lua of its own, which these slots do not
+-- run. So the item is handed over here, to whichever of the game's two auction windows is open.
+local function auctionSellOpen()
+    if AuctionHouseFrame and AuctionHouseFrame:IsShown() and AuctionHouseFrame.SetPostItem and ItemLocation then
+        return "modern"
+    end
+    if AuctionFrame and AuctionFrame:IsShown() and AuctionFrameAuctions and AuctionFrameAuctions:IsVisible()
+        and ClickAuctionSellItemButton then
+        return "classic"
+    end
+end
+
+local function sellAtAuctionHouse(button, kind)
+    if kind == "modern" then
+        local location = ItemLocation:CreateFromBagAndSlot(button.bag, button.slot)
+        local valid = C_AuctionHouse and C_AuctionHouse.IsSellItemValid and C_AuctionHouse.IsSellItemValid(location, true)
+        if C_AuctionHouse and C_AuctionHouse.IsSellItemValid and not valid then
+            UIErrorsFrame:AddMessage(ERR_AUCTION_BOUND_ITEM or "That item cannot be auctioned.", 1, 0.1, 0.1)
+            return
+        end
+        -- Asked first: the window needs to know whether the item is sold singly or as a commodity.
+        if C_AuctionHouse and C_AuctionHouse.GetItemCommodityStatus then C_AuctionHouse.GetItemCommodityStatus(location) end
+        AuctionHouseFrame:SetPostItem(location)
+    else
+        containers.PickupContainerItem(button.bag, button.slot)
+        ClickAuctionSellItemButton()
+        ClearCursor()
+    end
 end
 
 local function click(button, mouseButton)
     if mouseButton == "RightButton" then
+        local auction = auctionSellOpen()
         if IsAltKeyDown() and not IsControlKeyDown() and not IsShiftKeyDown() then
             hud.itemLock:Toggle(button.bag, button.slot)
-        elseif button.card.context == "merchant" and not IsModifiedClick() and not CursorHasItem() then
+        elseif auction and not IsModifiedClick() and not CursorHasItem() then
             if hud.itemLock:IsLocked(button.bag, button.slot) then
                 hud.itemLock:Warn(button.bag, button.slot)
-            else
-                containers.UseContainerItem(button.bag, button.slot)
+            elseif containers.GetContainerItemInfo(button.bag, button.slot) then
+                sellAtAuctionHouse(button, auction)
             end
+        elseif button.card.context and not IsModifiedClick() and not CursorHasItem()
+            and hud.itemLock:IsLocked(button.bag, button.slot) then
+            -- The click did nothing (see updateAction). Say why.
+            hud.itemLock:Warn(button.bag, button.slot)
         end
         return
     end
@@ -159,13 +299,17 @@ local function click(button, mouseButton)
 end
 
 local function updateAction(button)
-    -- The secure action targets the underlying slot even when its visual position changes.
-    local action = not button.card.context and "item" or nil
-    -- Using a slot would also disenchant it with a waiting spell, or put it in an open guild bank.
-    if action and (SpellIsTargeting() or (GuildBankFrame and GuildBankFrame:IsShown()))
+    -- The secure action targets the underlying slot even when its visual position changes. It is the
+    -- game's own item use, so an open window takes the item: a vendor buys it, and trade, mail, bank,
+    -- auction and guild bank windows put it in their slot.
+    local action = "item"
+    -- A locked item stays put. That also covers a waiting spell, which would disenchant it.
+    if (button.card.context or SpellIsTargeting() or (GuildBankFrame and GuildBankFrame:IsShown()))
         and hud.itemLock:IsLocked(button.bag, button.slot) then
         action = nil
     end
+    -- With the auction house's sell window open the click hands the item to it instead, see click.
+    if auctionSellOpen() then action = nil end
     if button:GetAttribute("type2") ~= action then button:SetAttribute("type2", action) end
 end
 
@@ -200,6 +344,16 @@ local function makeSlot(card, bag, slot)
     end)
     button.SplitStack = function(self, count)
         containers.SplitContainerItem(self.bag, self.slot, count)
+        -- Holding Ctrl keeps the stack on the cursor, for dropping it somewhere particular. So does a
+        -- window that takes items, as the split is probably meant for it.
+        if not grouped() or card.context or IsControlKeyDown() then return end
+        local info = containers.GetContainerItemInfo(self.bag, self.slot)
+        if not info then return end
+        local token = { itemID = info.itemID }
+        card.splitFrom = token
+        -- The cursor may not hold the stack yet. CURSOR_CHANGED places it then, and this gives up.
+        C_Timer.After(1, function() if card.splitFrom == token then card.splitFrom = nil end end)
+        if CursorHasItem() then placeSplit(card) end
     end
 
     button.border = hud:Tint(button, theme.border)
@@ -207,6 +361,10 @@ local function makeSlot(card, bag, slot)
     local background = hud:Tint(button, theme.column, "BORDER")
     background:SetPoint("TOPLEFT", 1, -1)
     background:SetPoint("BOTTOMRIGHT", -1, 1)
+    -- Slots of the reagent bag have a color of their own.
+    button.reagent = reagentBag ~= nil and bag == reagentBag
+    if button.reagent then background:SetColorTexture(unpack(theme.reagent or theme.column)) end
+    if button.reagent then button.border:SetColorTexture(unpack(theme.reagentBorder or theme.border)) end
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetAllPoints(background)
     button.icon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
@@ -218,7 +376,6 @@ local function makeSlot(card, bag, slot)
     overlay:SetFrameLevel(button.cooldown:GetFrameLevel() + 1)
     -- The game's own gold frame for quest items, under the stack count.
     button.quest = overlay:CreateTexture(nil, "ARTWORK")
-    button.quest:SetTexture(TEXTURE_ITEM_QUEST_BORDER or "Interface\\ContainerFrame\\UI-Icon-QuestBorder")
     button.quest:SetAllPoints()
     button.quest:Hide()
     button.count = hud:Label(overlay, "")
@@ -236,11 +393,16 @@ end
 local questGold = { 1, 0.82, 0, 1 }
 local questClass = Enum.ItemClass and Enum.ItemClass.Questitem or 12
 
-local function isQuestItem(bag, slot, itemID)
+local borderArt = TEXTURE_ITEM_QUEST_BORDER or "Interface\\ContainerFrame\\UI-Icon-QuestBorder"
+local bangArt = TEXTURE_ITEM_QUEST_BANG or "Interface\\ContainerFrame\\UI-Icon-QuestBang"
+
+-- "starts" for an item that begins a quest, "item" for one a quest needs, nil for the rest.
+local function questKind(bag, slot, itemID)
     local info = containers.GetContainerItemQuestInfo and containers.GetContainerItemQuestInfo(bag, slot)
-    if info and (info.isQuestItem or info.questID) then return true end
+    if info and info.questID and not info.isActive then return "starts" end
+    if info and (info.isQuestItem or info.questID) then return "item" end
     local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
-    return itemID and instant and select(6, instant(itemID)) == questClass or false
+    if itemID and instant and select(6, instant(itemID)) == questClass then return "item" end
 end
 
 local function countSize()
@@ -257,15 +419,19 @@ local function updateSlot(button)
     end
     local item = containers.GetContainerItemInfo(button.bag, button.slot)
     local quality = item and item.quality and ITEM_QUALITY_COLORS[item.quality]
-    local quest = item and isQuestItem(button.bag, button.slot, item.itemID)
+    local quest = item and questKind(button.bag, button.slot, item.itemID)
     if quest then
         button.border:SetColorTexture(unpack(questGold))
     elseif quality and item.quality > 1 then
         button.border:SetColorTexture(quality.r, quality.g, quality.b, 1)
+    elseif button.reagent then
+        button.border:SetColorTexture(unpack(theme.reagentBorder or theme.border))
     else
         button.border:SetColorTexture(unpack(theme.border))
     end
-    button.quest:SetShown(quest or false)
+    -- The game's art for an item that starts a quest is a gold frame with an exclamation mark.
+    if quest then button.quest:SetTexture(quest == "starts" and bangArt or borderArt) end
+    button.quest:SetShown(quest ~= nil)
     button.icon:SetTexture(item and item.iconFileID)
     button.lock:SetShown(hud.itemLock:IsLocked(button.bag, button.slot))
     button.icon:SetDesaturated(item and item.isLocked or false)
@@ -316,7 +482,175 @@ local function getBodyHeight(bodyWidth, rows)
     return rows * slotSize + (rows - 1) * gap + 2 * verticalInset
 end
 
+local function categoryOf(bag, slot, item)
+    if not item then return "free" end
+    if questKind(bag, slot, item.itemID) then return "quest" end
+    if item.quality == 0 then return "junk" end
+    local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local class = instant and select(6, instant(item.itemID))
+    return classGroups[class] or "misc"
+end
+
+local function makeTitle(card, key)
+    local title = CreateFrame("Button", nil, card.canvas)
+    title:SetHeight(titleHeight)
+    title.muffinNoFocus = true
+    title.label = hud:Label(title, "", true)
+    title.line = hud:Tint(title, theme.border, "ARTWORK")
+    title.line:SetHeight(1)
+    title:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    title:SetScript("OnClick", function(_, mouseButton)
+        if CursorHasItem() then return end
+        local state = hud.state
+        if mouseButton == "RightButton" then
+            -- Back to the usual order, best rarity first.
+            if state.bagOrder then state.bagOrder[key] = nil end
+        else
+            state.bagCollapsed = state.bagCollapsed or {}
+            state.bagCollapsed[key] = not state.bagCollapsed[key] or nil
+        end
+        requestArrange(card)
+    end)
+    title:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(groupNames[key])
+        GameTooltip:AddLine("Click to collapse or expand.", 1, 1, 1)
+        if key ~= "free" then GameTooltip:AddLine("Right-click to reset the order.", 1, 1, 1) end
+        GameTooltip:Show()
+    end)
+    title:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    title:SetScript("OnHide", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    card.titles[key] = title
+    return title
+end
+
+-- A title is a line of text with a rule running out from it, toward the screen edge on the right side.
+local function placeTitle(title, y, width, text)
+    title:SetWidth(width)
+    title:ClearAllPoints()
+    title:SetPoint("TOPLEFT", title:GetParent(), "TOPLEFT", 0, -y)
+    title.label:SetText(text)
+    title.label:ClearAllPoints()
+    title.line:ClearAllPoints()
+    if hud:IsRight() then
+        title.label:SetPoint("RIGHT", title, "RIGHT", -2, 0)
+        title.line:SetPoint("RIGHT", title.label, "LEFT", -5, 0)
+        title.line:SetPoint("LEFT", title, "LEFT")
+    else
+        title.label:SetPoint("LEFT", title, "LEFT", 2, 0)
+        title.line:SetPoint("LEFT", title.label, "RIGHT", 5, 0)
+        title.line:SetPoint("RIGHT", title, "RIGHT")
+    end
+    title:Show()
+end
+
+-- The grid sorted into titled groups. Cells still stand for real slots, only where they are drawn changes.
+local function arrangeGrouped(card, counts)
+    local scroll, canvas = card.scroll, card.canvas
+    local width, height = scroll:GetSize()
+    if width <= 0 or height <= 0 then return end
+    local slotSize, gap = getSlotGeometry(math.max(0, card.referenceBodyWidth - scrollbarGutter))
+    slotSize = math.min(slotSize, width, height)
+    local step = slotSize + gap
+    local columns = math.max(1, math.floor((width + gap + 0.001) / step))
+    local originX = hud:IsRight() and math.max(0, width - (columns * step - gap)) or 0
+    local offset = scroll:GetVerticalScroll()
+
+    local groups = {}
+    card.shownOrder = {}
+    for _, key in ipairs(groupOrder) do groups[key] = {} end
+    for _, bag in ipairs(card.bagIDs) do
+        local slots = card.slots[bag]
+        for slot = 1, counts[bag] do
+            local button = slots[slot] or makeSlot(card, bag, slot)
+            slots[slot] = button
+            local item = containers.GetContainerItemInfo(bag, slot)
+            local list = groups[categoryOf(bag, slot, item)]
+            list[#list + 1] = {
+                button = button, bag = bag, slot = slot, itemID = item and item.itemID,
+                quality = item and item.quality or 1,
+                name = item and item.hyperlink and item.hyperlink:match("%[(.-)%]") or "",
+            }
+        end
+        for slot = counts[bag] + 1, #slots do slots[slot]:Hide() end
+    end
+
+    local collapsed = hud.state.bagCollapsed or {}
+    local y = 0
+    for _, key in ipairs(groupOrder) do
+        local list = groups[key]
+        local title = card.titles[key]
+        if #list == 0 then
+            if title then title:Hide() end
+        else
+            -- Free cells stay in bag order, so the reagent bag's come last. The rest, best first.
+            local rank = {}
+            for index, id in ipairs(hud.state.bagOrder and hud.state.bagOrder[key] or {}) do rank[id] = index end
+            if key ~= "free" then
+                table.sort(list, function(a, b)
+                    -- Items the player has put in order come first, in that order.
+                    local ra, rb = rank[a.itemID] or math.huge, rank[b.itemID] or math.huge
+                    if ra ~= rb then return ra < rb end
+                    if a.quality ~= b.quality then return a.quality > b.quality end
+                    if a.name ~= b.name then return a.name < b.name end
+                    if a.bag ~= b.bag then return a.bag < b.bag end
+                    return a.slot < b.slot
+                end)
+            end
+            if y > 0 then y = y + groupGap end
+            title = title or makeTitle(card, key)
+            local shut = collapsed[key]
+            -- The distinct items in the order shown, for dragging an item to a new place.
+            local distinct, seen = {}, {}
+            for _, entry in ipairs(list) do
+                entry.button.group = key
+                if entry.itemID and not seen[entry.itemID] then
+                    seen[entry.itemID] = true
+                    distinct[#distinct + 1] = entry.itemID
+                end
+            end
+            card.shownOrder[key] = distinct
+            placeTitle(title, y, width, string.format("%s  |cff8a8a8a%d%s|r", groupNames[key], #list, shut and "  (collapsed)" or ""))
+            y = y + titleHeight + 2
+            for index, entry in ipairs(list) do
+                local button = entry.button
+                if shut then
+                    button:Hide()
+                else
+                    local column, row = (index - 1) % columns, math.floor((index - 1) / columns)
+                    local x, top = originX + column * step, y + row * step
+                    if button.gridSize ~= slotSize then
+                        button:SetSize(slotSize, slotSize)
+                        button.gridSize = slotSize
+                    end
+                    if button.gridX ~= x or button.gridY ~= top or button.gridIndex ~= -1 then
+                        button:ClearAllPoints()
+                        button:SetPoint("TOPLEFT", canvas, "TOPLEFT", x, -top)
+                        button.gridX, button.gridY, button.gridIndex = x, top, -1
+                    end
+                    updateSlot(button)
+                    button:Show()
+                end
+            end
+            if not shut then y = y + math.ceil(#list / columns) * step - gap end
+        end
+    end
+
+    card.slotSize, card.step, card.columns, card.originX = slotSize, step, columns, originX
+    card.groupedLast = true
+    canvas:SetWidth(width)
+    canvas:SetHeight(math.max(1, y))
+    scroll:UpdateScrollChildRect()
+    setScroll(card, offset)
+end
+
 local function arrange(card, counts, total)
+    if grouped() then return arrangeGrouped(card, counts) end
+    for _, title in pairs(card.titles) do title:Hide() end
     local scroll, canvas = card.scroll, card.canvas
     local width, height = scroll:GetSize()
     if width <= 0 or height <= 0 then return end
@@ -329,8 +663,9 @@ local function arrange(card, counts, total)
     local gridHeight = math.max(0, math.ceil(total / columns) * step - gap)
     -- On the right the grid sits against the right edge. Slots still run left to right.
     local originX = hud:IsRight() and math.max(0, width - (columns * step - gap)) or 0
-    local geometryChanged = card.slotSize ~= slotSize or card.step ~= step
+    local geometryChanged = card.groupedLast or card.slotSize ~= slotSize or card.step ~= step
         or card.columns ~= columns or card.originX ~= originX
+    card.groupedLast = false
     local index = 0
     -- Grid order follows the actual bag and slot order, including empty cells.
     for _, bag in ipairs(card.bagIDs) do
@@ -339,10 +674,12 @@ local function arrange(card, counts, total)
         for slot = 1, count do
             local button = slots[slot] or makeSlot(card, bag, slot)
             slots[slot] = button
+            button.group = nil
             if button.gridIndex ~= index or geometryChanged then
                 local column = index % columns
                 local row = math.floor(index / columns)
                 button:SetSize(slotSize, slotSize)
+                button.gridSize, button.gridX = slotSize, nil
                 button:ClearAllPoints()
                 button:SetPoint("TOPLEFT", canvas, "TOPLEFT", originX + column * step, -row * step)
                 button.gridIndex = index
@@ -410,7 +747,7 @@ local function updateMoney(card)
     card.money:SetText(moneyText(GetMoney() or 0))
 end
 
-local function requestArrange(card)
+function requestArrange(card)
     local counts, total = updateCapacity(card)
     card.needsArrange = true
     if not card.visible or InCombatLockdown() then return end
@@ -455,10 +792,11 @@ local function create(card)
     scroll.muffinReveal = function(distance)
         if not card.step then return end
         -- Whole rows, as with the mouse wheel.
+        if grouped() then return setScroll(card, scroll:GetVerticalScroll() + distance) end
         local rows = (scroll:GetVerticalScroll() + distance) / card.step
         setScroll(card, (distance > 0 and math.ceil(rows - 0.01) or math.floor(rows + 0.01)) * card.step)
     end
-    card.scroll, card.canvas, card.slots, card.bagIDs = scroll, canvas, {}, {}
+    card.scroll, card.canvas, card.slots, card.bagIDs, card.titles = scroll, canvas, {}, {}, {}
     createSortButton(card)
     card.capacity = hud:Label(card.header, "", true)
     -- The money takes the title's place.
@@ -486,25 +824,50 @@ local function create(card)
     for _, event in ipairs({
         "PLAYER_ENTERING_WORLD", "BAG_CONTAINER_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
         "CURSOR_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_MONEY",
+        "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
     }) do
         events:RegisterEvent(event)
     end
+    -- Which of the other windows are open.
+    local openWindows = {}
+    local function windowChanged()
+        followWindow(card.context ~= nil)
+        hud:SetBagWindow(card.context ~= nil)
+        hud:OutOfCombat("bagItemActions", function()
+            for _, slots in pairs(card.slots) do
+                for _, button in ipairs(slots) do updateAction(button) end
+            end
+        end)
+    end
     for event in pairs(interactionPanels) do events:RegisterEvent(event) end
-    events:SetScript("OnEvent", function(_, event)
+    events:SetScript("OnEvent", function(_, event, kind)
         local context = interactionPanels[event]
+        if event == "CURSOR_CHANGED" then
+            if CursorHasItem() then
+                if card.splitFrom then placeSplit(card) end
+            else
+                card.dragFrom = nil
+            end
+        end
         -- A reload or logout with a window open leaves the sections to be put back here.
-        if event == "PLAYER_ENTERING_WORLD" then followWindow(false) end
+        if event == "PLAYER_ENTERING_WORLD" then
+            openWindows = {}
+            if card.context == "window" then card.context = nil end
+            followWindow(false)
+        end
         if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MONEY" then updateMoney(card) end
         if event == "PLAYER_MONEY" then return end
-        if context then
+        if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+            if not otherWindows[kind] then return end
+            openWindows[kind] = event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or nil
+            -- A vendor, mail, bank, auction or trade window that is also open keeps its own meaning.
+            if card.context and card.context ~= "window" then return end
+            card.context = next(openWindows) and "window" or nil
+            windowChanged()
+        elseif context then
             card.context = context ~= true and context or nil
-            followWindow(card.context ~= nil)
-            hud:SetBagWindow(card.context ~= nil)
-            hud:OutOfCombat("bagItemActions", function()
-                for _, slots in pairs(card.slots) do
-                    for _, button in ipairs(slots) do updateAction(button) end
-                end
-            end)
+            if not card.context and next(openWindows) then card.context = "window" end
+            windowChanged()
         elseif event == "PLAYER_REGEN_ENABLED" then
             updateSortButton(card)
             if card.needsArrange then requestArrange(card) end
@@ -545,6 +908,12 @@ hud:Register("bags", {
     minBodyHeight = function(width) return getBodyHeight(width, 1) end,
     create = create,
     settings = function(page, state)
+        hud:AddSettingCheckbox(page, "bagGroups", "Group items by category", true,
+            function() return state.bagGroups ~= false end,
+            function(value)
+                state.bagGroups = value
+                hud:Layout()
+            end)
         local function shownSize()
             return chosenSlot() or math.floor(defaultSlot + 0.5)
         end
@@ -564,7 +933,8 @@ hud:Register("bags", {
         card.visible = visible
         if card.sort then
             card.sort:SetHeight(card.headerHeight)
-            card.sort:SetShown(visible)
+            -- Sorting moves items between real slots, which only shows when the grid is not grouped.
+            card.sort:SetShown(visible and not grouped())
             updateSortButton(card)
         end
         if card.sort then hud:PlaceHeaderItem(card.sort, card.header) end
