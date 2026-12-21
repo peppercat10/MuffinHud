@@ -276,6 +276,13 @@ local function click(button, mouseButton)
             elseif containers.GetContainerItemInfo(button.bag, button.slot) then
                 sellAtAuctionHouse(button, auction)
             end
+        elseif button.card.context == "merchant" and not IsModifiedClick() and not CursorHasItem() then
+            -- At a vendor the game's item action would use or equip the item, so it is sold here.
+            if hud.itemLock:IsLocked(button.bag, button.slot) then
+                hud.itemLock:Warn(button.bag, button.slot)
+            elseif containers.GetContainerItemInfo(button.bag, button.slot) then
+                containers.UseContainerItem(button.bag, button.slot)
+            end
         elseif button.card.context and not IsModifiedClick() and not CursorHasItem()
             and hud.itemLock:IsLocked(button.bag, button.slot) then
             -- The click did nothing (see updateAction). Say why.
@@ -308,8 +315,8 @@ local function updateAction(button)
         and hud.itemLock:IsLocked(button.bag, button.slot) then
         action = nil
     end
-    -- With the auction house's sell window open the click hands the item to it instead, see click.
-    if auctionSellOpen() then action = nil end
+    -- With the auction house's sell window open, or a vendor, the click handles the item itself, see click.
+    if auctionSellOpen() or button.card.context == "merchant" then action = nil end
     if button:GetAttribute("type2") ~= action then button:SetAttribute("type2", action) end
 end
 
