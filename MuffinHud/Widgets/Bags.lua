@@ -265,6 +265,18 @@ local function sellAtAuctionHouse(button, kind)
     end
 end
 
+-- The secure item action equips anything equippable, whatever window is open. With a window that takes
+-- items, gear is therefore passed to the game's container use by the click, as the stock bags do, and
+-- the window gets it. A vendor gets everything that way.
+local function clickSends(button)
+    local context = button.card.context or (GuildBankFrame and GuildBankFrame:IsShown() and "window")
+    if not context or SpellIsTargeting() then return false end
+    if context == "merchant" then return true end
+    local info = containers.GetContainerItemInfo(button.bag, button.slot)
+    local equippable = C_Item and C_Item.IsEquippableItem or IsEquippableItem
+    return info ~= nil and equippable ~= nil and equippable(info.hyperlink or info.itemID) and true or false
+end
+
 local function click(button, mouseButton)
     if mouseButton == "RightButton" then
         local auction = auctionSellOpen()
@@ -276,11 +288,11 @@ local function click(button, mouseButton)
             elseif containers.GetContainerItemInfo(button.bag, button.slot) then
                 sellAtAuctionHouse(button, auction)
             end
-        elseif button.card.context == "merchant" and not IsModifiedClick() and not CursorHasItem() then
-            -- At a vendor the game's item action would use or equip the item, so it is sold here.
+        elseif clickSends(button) and not IsModifiedClick() and not CursorHasItem() then
             if hud.itemLock:IsLocked(button.bag, button.slot) then
                 hud.itemLock:Warn(button.bag, button.slot)
-            elseif containers.GetContainerItemInfo(button.bag, button.slot) then
+            elseif not button:GetAttribute("type2") and containers.GetContainerItemInfo(button.bag, button.slot) then
+                -- In combat the secure action may still be set, and has then already run.
                 containers.UseContainerItem(button.bag, button.slot)
             end
         elseif button.card.context and not IsModifiedClick() and not CursorHasItem()
@@ -307,16 +319,16 @@ end
 
 local function updateAction(button)
     -- The secure action targets the underlying slot even when its visual position changes. It is the
-    -- game's own item use, so an open window takes the item: a vendor buys it, and trade, mail, bank,
-    -- auction and guild bank windows put it in their slot.
+    -- game's own item use, so an open trade, mail, bank or guild bank window takes the item. Gear is the
+    -- exception, see clickSends.
     local action = "item"
     -- A locked item stays put. That also covers a waiting spell, which would disenchant it.
     if (button.card.context or SpellIsTargeting() or (GuildBankFrame and GuildBankFrame:IsShown()))
         and hud.itemLock:IsLocked(button.bag, button.slot) then
         action = nil
     end
-    -- With the auction house's sell window open, or a vendor, the click handles the item itself, see click.
-    if auctionSellOpen() or button.card.context == "merchant" then action = nil end
+    -- The click handles the item itself for the auction house's sell window, a vendor, and gear, see click.
+    if auctionSellOpen() or clickSends(button) then action = nil end
     if button:GetAttribute("type2") ~= action then button:SetAttribute("type2", action) end
 end
 
