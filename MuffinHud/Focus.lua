@@ -504,6 +504,8 @@ end
 local function jumpToBags()
     local card = hud:Section("bags")
     if focused or not (card and gamepadEnabled()) or InCombatLockdown() then return end
+    -- Gives the trigger back instead, if the window turns out to be gone.
+    if not (hud.CheckBagWindow and hud:CheckBagWindow()) then return end
     if not hud:IsVisible("bags") then hud:OpenWidget("bags") end
     focus()
     selectButton(card.header)

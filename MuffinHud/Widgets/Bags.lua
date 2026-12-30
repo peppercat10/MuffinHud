@@ -37,9 +37,38 @@ local interactionPanels = {
 -- kind of window. The five above have their own events, so they are left out here. A name the client
 -- does not know is skipped. These count as a window like the others.
 local otherWindows = {}
-for _, name in ipairs({ "GuildBanker", "VoidStorageBanker", "ItemUpgrade", "ItemInteraction", "ScrappingMachine" }) do
+for name, frame in pairs({
+    GuildBanker = "GuildBankFrame", VoidStorageBanker = "VoidStorageFrame", ItemUpgrade = "ItemUpgradeFrame",
+    ItemInteraction = "ItemInteractionFrame", ScrappingMachine = "ScrappingMachineFrame",
+}) do
     local kind = Enum.PlayerInteractionType and Enum.PlayerInteractionType[name]
-    if kind then otherWindows[kind] = true end
+    if kind then otherWindows[kind] = frame end
+end
+
+-- The frames and interaction kind behind each of the five, for telling whether one is really open.
+local windowFrames = {
+    merchant = { "Merchant", "MerchantFrame" },
+    bank = { "Banker", "BankFrame" },
+    mail = { "MailInfo", "MailFrame" },
+    auction = { "Auctioneer", "AuctionHouseFrame", "AuctionFrame" },
+    trade = { "TradePartner", "TradeFrame" },
+}
+
+local function interacting(kind)
+    local manager = C_PlayerInteractionManager
+    return kind and manager and manager.IsInteractingWithNpcOfType
+        and manager.IsInteractingWithNpcOfType(kind) or false
+end
+
+-- Either sign will do: another addon may show its own frame in place of the game's.
+local function stillOpen(context)
+    local window = windowFrames[context]
+    if not window then return false end
+    for index = 2, #window do
+        local frame = _G[window[index]]
+        if frame and frame:IsShown() then return true end
+    end
+    return interacting(Enum.PlayerInteractionType and Enum.PlayerInteractionType[window[1]])
 end
 
 -- At a vendor, mailbox and the like, only Bags and Chat are left open. Afterwards the sections go back
@@ -850,6 +879,9 @@ local function create(card)
     -- Which of the other windows are open.
     local openWindows = {}
     local function windowChanged()
+        -- Walking off closes these windows, so a step is when a missed close is noticed.
+        if card.context then events:RegisterEvent("PLAYER_STARTED_MOVING")
+        else events:UnregisterEvent("PLAYER_STARTED_MOVING") end
         followWindow(card.context ~= nil)
         hud:SetBagWindow(card.context ~= nil)
         hud:OutOfCombat("bagItemActions", function()
@@ -857,6 +889,22 @@ local function create(card)
                 for _, button in ipairs(slots) do updateAction(button) end
             end
         end)
+    end
+    -- The game does not always say that a window closed. Believing it open would keep the controller's
+    -- right trigger, the sections and the right-click in their window state for good.
+    function hud:CheckBagWindow()
+        if not card.context then return false end
+        for kind in pairs(openWindows) do
+            local frame = _G[otherWindows[kind]]
+            if not (frame and frame:IsShown()) and not interacting(kind) then openWindows[kind] = nil end
+        end
+        local context = card.context
+        if not stillOpen(context) then context = next(openWindows) and "window" or nil end
+        if context ~= card.context then
+            card.context = context
+            windowChanged()
+        end
+        return context ~= nil
     end
     for event in pairs(interactionPanels) do events:RegisterEvent(event) end
     events:SetScript("OnEvent", function(_, event, kind)
@@ -871,8 +919,14 @@ local function create(card)
         -- A reload or logout with a window open leaves the sections to be put back here.
         if event == "PLAYER_ENTERING_WORLD" then
             openWindows = {}
-            if card.context == "window" then card.context = nil end
-            followWindow(false)
+            local wasOpen = card.context
+            card.context = nil
+            -- Zoning closes the window too, and the trigger goes back with it.
+            if wasOpen then windowChanged() else followWindow(false) end
+        end
+        if event == "PLAYER_STARTED_MOVING" then
+            hud:CheckBagWindow()
+            return
         end
         if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MONEY" then updateMoney(card) end
         if event == "PLAYER_MONEY" then return end
