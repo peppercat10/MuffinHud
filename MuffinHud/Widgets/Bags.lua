@@ -25,50 +25,23 @@ local bagBindings = {
     "TOGGLEBACKPACK", "OPENALLBAGS", "TOGGLEALLBAGS",
     "TOGGLEBAG1", "TOGGLEBAG2", "TOGGLEBAG3", "TOGGLEBAG4", "TOGGLEBAG5", "TOGGLEKEYRING",
 }
-local interactionPanels = {
-    MERCHANT_SHOW = "merchant", MERCHANT_CLOSED = true,
-    BANKFRAME_OPENED = "bank", BANKFRAME_CLOSED = true,
-    MAIL_SHOW = "mail", MAIL_CLOSED = true,
-    AUCTION_HOUSE_SHOW = "auction", AUCTION_HOUSE_CLOSED = true,
-    TRADE_SHOW = "trade", TRADE_CLOSED = true,
+-- The game's windows that take items: what each means to the bags, by the name of its frame.
+local windowContexts = {
+    MerchantFrame = "merchant", BankFrame = "bank", MailFrame = "mail", AuctionHouseFrame = "auction",
+    TradeFrame = "trade", GuildBankFrame = "window", VoidStorageFrame = "window", ItemUpgradeFrame = "window",
+    ItemInteractionFrame = "window", ScrappingMachineFrame = "window",
 }
-
--- Other windows that take items are reported by the game's general interaction event, which names the
--- kind of window. The five above have their own events, so they are left out here. A name the client
--- does not know is skipped. These count as a window like the others.
-local otherWindows = {}
+-- The game opens and closes all of them but trade with one pair of events, which name the kind of
+-- window. Several kinds share the bank's frame. A name the client does not know is skipped.
+local interactionFrames = {}
 for name, frame in pairs({
-    GuildBanker = "GuildBankFrame", VoidStorageBanker = "VoidStorageFrame", ItemUpgrade = "ItemUpgradeFrame",
+    Merchant = "MerchantFrame", Banker = "BankFrame", CharacterBanker = "BankFrame", AccountBanker = "BankFrame",
+    MailInfo = "MailFrame", Auctioneer = "AuctionHouseFrame", GuildBanker = "GuildBankFrame",
+    VoidStorageBanker = "VoidStorageFrame", ItemUpgrade = "ItemUpgradeFrame",
     ItemInteraction = "ItemInteractionFrame", ScrappingMachine = "ScrappingMachineFrame",
 }) do
     local kind = Enum.PlayerInteractionType and Enum.PlayerInteractionType[name]
-    if kind then otherWindows[kind] = frame end
-end
-
--- The frames and interaction kind behind each of the five, for telling whether one is really open.
-local windowFrames = {
-    merchant = { "Merchant", "MerchantFrame" },
-    bank = { "Banker", "BankFrame" },
-    mail = { "MailInfo", "MailFrame" },
-    auction = { "Auctioneer", "AuctionHouseFrame", "AuctionFrame" },
-    trade = { "TradePartner", "TradeFrame" },
-}
-
-local function interacting(kind)
-    local manager = C_PlayerInteractionManager
-    return kind and manager and manager.IsInteractingWithNpcOfType
-        and manager.IsInteractingWithNpcOfType(kind) or false
-end
-
--- Either sign will do: another addon may show its own frame in place of the game's.
-local function stillOpen(context)
-    local window = windowFrames[context]
-    if not window then return false end
-    for index = 2, #window do
-        local frame = _G[window[index]]
-        if frame and frame:IsShown() then return true end
-    end
-    return interacting(Enum.PlayerInteractionType and Enum.PlayerInteractionType[window[1]])
+    if kind then interactionFrames[kind] = frame end
 end
 
 -- At a vendor, mailbox and the like, only Bags and Chat are left open. Afterwards the sections go back
@@ -876,12 +849,9 @@ local function create(card)
     }) do
         events:RegisterEvent(event)
     end
-    -- Which of the other windows are open.
-    local openWindows = {}
+    -- The frame names of the windows that are open, oldest first.
+    local openWindows, hooked, queued = {}, {}, false
     local function windowChanged()
-        -- Walking off closes these windows, so a step is when a missed close is noticed.
-        if card.context then events:RegisterEvent("PLAYER_STARTED_MOVING")
-        else events:UnregisterEvent("PLAYER_STARTED_MOVING") end
         followWindow(card.context ~= nil)
         hud:SetBagWindow(card.context ~= nil)
         hud:OutOfCombat("bagItemActions", function()
@@ -890,25 +860,51 @@ local function create(card)
             end
         end)
     end
-    -- The game does not always say that a window closed. Believing it open would keep the controller's
-    -- right trigger, the sections and the right-click in their window state for good.
-    function hud:CheckBagWindow()
-        if not card.context then return false end
-        for kind in pairs(openWindows) do
-            local frame = _G[otherWindows[kind]]
-            if not (frame and frame:IsShown()) and not interacting(kind) then openWindows[kind] = nil end
+    local function setWindow(name, open)
+        for index = #openWindows, 1, -1 do
+            if openWindows[index] == name then
+                if open then return end
+                table.remove(openWindows, index)
+            end
         end
-        local context = card.context
-        if not stillOpen(context) then context = next(openWindows) and "window" or nil end
-        if context ~= card.context then
-            card.context = context
+        if open then openWindows[#openWindows + 1] = name end
+        -- The newest counts, but a vendor, mail, bank, auction or trade window comes before the others.
+        local context
+        for _, frame in ipairs(openWindows) do
+            local meaning = windowContexts[frame]
+            if meaning ~= "window" or not context or context == "window" then context = meaning end
+        end
+        if context == card.context then return end
+        card.context = context
+        if queued then return end
+        queued = true
+        -- A frame later: outside the game's own showing and hiding, and once for one window giving way
+        -- to another.
+        C_Timer.After(0, function()
+            queued = false
             windowChanged()
-        end
-        return context ~= nil
+        end)
     end
-    for event in pairs(interactionPanels) do events:RegisterEvent(event) end
+    -- The window's own scripts say so however it went away, also where the game sends no event.
+    local function hookWindow(name)
+        local frame = _G[name]
+        if hooked[name] or not frame then return end
+        hooked[name] = true
+        frame:HookScript("OnShow", function() setWindow(name, true) end)
+        frame:HookScript("OnHide", function(self)
+            -- Still shown itself when the whole interface is hidden, as with Alt+Z.
+            if not self:IsShown() then setWindow(name, false) end
+        end)
+    end
+    local function openWindow(name)
+        setWindow(name, true)
+        hookWindow(name)
+        -- Some are loaded as they first open, by the game's answer to this same event.
+        if not hooked[name] then C_Timer.After(0, function() hookWindow(name) end) end
+    end
+    events:RegisterEvent("TRADE_SHOW")
+    events:RegisterEvent("TRADE_CLOSED")
     events:SetScript("OnEvent", function(_, event, kind)
-        local context = interactionPanels[event]
         if event == "CURSOR_CHANGED" then
             if CursorHasItem() then
                 if card.splitFrom then placeSplit(card) end
@@ -924,23 +920,16 @@ local function create(card)
             -- Zoning closes the window too, and the trigger goes back with it.
             if wasOpen then windowChanged() else followWindow(false) end
         end
-        if event == "PLAYER_STARTED_MOVING" then
-            hud:CheckBagWindow()
-            return
-        end
         if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MONEY" then updateMoney(card) end
         if event == "PLAYER_MONEY" then return end
         if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
-            if not otherWindows[kind] then return end
-            openWindows[kind] = event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or nil
-            -- A vendor, mail, bank, auction or trade window that is also open keeps its own meaning.
-            if card.context and card.context ~= "window" then return end
-            card.context = next(openWindows) and "window" or nil
-            windowChanged()
-        elseif context then
-            card.context = context ~= true and context or nil
-            if not card.context and next(openWindows) then card.context = "window" end
-            windowChanged()
+            local name = interactionFrames[kind]
+            if not name then return end
+            if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then openWindow(name) else setWindow(name, false) end
+        elseif event == "TRADE_SHOW" then
+            openWindow("TradeFrame")
+        elseif event == "TRADE_CLOSED" then
+            setWindow("TradeFrame", false)
         elseif event == "PLAYER_REGEN_ENABLED" then
             updateSortButton(card)
             if card.needsArrange then requestArrange(card) end
